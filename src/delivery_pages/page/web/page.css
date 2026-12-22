@@ -141,6 +141,8 @@ p + .doc { margin-top: 8px; }
 /* The sheet for a step */
 dialog { position: fixed; inset: auto 0 0; width: 100%; max-width: 560px; max-height: 82vh; margin: 0 auto; padding: 0; border: 0; border-radius: 14px 14px 0 0; background: var(--card); color: var(--ink); overflow: hidden; }
 dialog > div { padding: 18px; max-height: 82vh; overflow: auto; }
+dialog[open] { display: flex; flex-direction: column; }
+dialog > .newer { flex: none; margin: 12px 18px 0; }
 dialog::backdrop { background: #0008; }
 dialog h2 { font-size: 20px; margin: 8px 0; }
 dl { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; margin: 12px 0; }
@@ -205,6 +207,11 @@ dd { margin: 0; }
 .c-name { color: light-dark(#1257b8, #8fbfff); }
 .c-added { color: light-dark(#1d5a2b, #a9dcb5); }
 .c-gone { color: light-dark(#a31515, #ff9d96); }
+
+/* There is a newer version of the page. */
+.newer { display: flex; justify-content: space-between; align-items: center; gap: 0 12px; }
+.newer .btn { flex: none; }
+body > .newer { max-width: 760px; margin: 10px auto 0; width: calc(100% - 32px); }
 
 /* Testing: one question at a time, and the results */
 body.testing #app, body:not(.testing) #session { display: none; }

@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -21,7 +22,7 @@ from fastapi.testclient import TestClient
 from serving import put, settings
 
 from delivery_pages import changes, files, page, store
-from delivery_pages.page import documents, records, server, view
+from delivery_pages.page import documents, own, records, server, view
 from delivery_pages.page.looked import Looked
 from delivery_pages.settings import Settings
 from delivery_pages.store import Refused
@@ -342,6 +343,73 @@ def test_every_answer_is_locked_down(client, garden, address):
     assert "unsafe" not in policy
     assert "http" not in policy
     assert headers["x-content-type-options"] == "nosniff"
+
+
+def _versions(html):
+    return set(re.findall(r"web/([0-9a-f]{16})/", html))
+
+
+@pytest.mark.parametrize(
+    "address", ["/", f"{GARDEN}/", f"{GARDEN}/docs/plan", f"{GARDEN}/files/", f"{GARDEN}/files/no"]
+)
+def test_every_page_names_this_version_of_its_files(client, garden, address):
+    answer = client.get(address)
+    assert answer.headers["cache-control"] == "no-cache"
+    if answer.status_code != 307:
+        assert _versions(answer.text) == {client.get("/data.json").json()["page"]}
+        assert not re.search(r'(?:src|href)="[./]*(?:\w+\.(?:js|css|svg)|diagrams)"', answer.text)
+
+
+def test_a_version_may_be_kept_for_good_and_no_other_is_served(client, garden):
+    version = client.get(f"{GARDEN}/data.json").json()["page"]
+    for name in ("app.js", "page.css", "icon.svg", "diagrams"):
+        answer = client.get(f"/web/{version}/{name}")
+        assert (answer.status_code, answer.headers["cache-control"]) == (200, "max-age=31536000, immutable")
+        plain = client.get(f"/{name}")  # As older pages ask for it.
+        assert (plain.content, plain.headers["cache-control"]) == (answer.content, "no-cache")
+        assert plain.headers["content-security-policy"] == answer.headers["content-security-policy"]
+        old = client.get(f"/web/{'0' * 16}/{name}")
+        assert (old.status_code, old.headers["cache-control"]) == (404, "no-cache")
+    for path in (
+        f"/web/{version}/",
+        f"/web/{version}/gone.js",
+        f"/web/{version}/LICENSES.txt",
+        f"/web/{version}/app.js/x",
+    ):
+        assert client.get(path).status_code == 404
+
+
+def _copied(tmp_path, monkeypatch):
+    monkeypatch.setattr(own, "FOLDER", Path(shutil.copytree(own.FOLDER, tmp_path / "web")))
+    return own.FOLDER
+
+
+@pytest.mark.parametrize("name", ["app.js", "dom.js", "page.css", "icon.svg", "mermaid/frame.js"])
+def test_any_changed_file_makes_another_version(tmp_path, monkeypatch, name):
+    folder = _copied(tmp_path, monkeypatch)
+    before = own.load().version
+    assert own.load().version == before
+    (folder / name).write_text((folder / name).read_text() + " ")
+    assert own.load().version != before
+
+
+def test_a_running_server_keeps_to_the_files_it_started_with(tmp_path, garden, monkeypatch):
+    """Otherwise an upgrade would put new files under the old address, to be kept for good."""
+    folder = _copied(tmp_path, monkeypatch)
+    client = TestClient(server.create(settings(tmp_path), tmp_path), base_url="http://localhost")
+    address = f"/web/{client.get('/data.json').json()['page']}/app.js"
+    before = client.get(address).content
+    (folder / "app.js").write_text("other")
+    assert client.get(address).content == client.get("/app.js").content == before
+
+
+@pytest.mark.parametrize("slug", ["pond", "0123456789abcdef"])
+def test_a_repo_may_be_called_web(tmp_path, client, slug):
+    put(tmp_path, invented.garden() | {"repo": "web", "delivery": slug})
+    assert client.get(f"/web/{slug}/").status_code == 200
+    assert client.get(f"/web/{slug}/data.json").json()["delivery"] == slug
+    assert client.get(f"/web/{slug}/files.json").status_code == 200
+    assert client.get(f"/web/{client.get('/data.json').json()['page']}/app.js").status_code == 200
 
 
 def test_a_failure_is_locked_down_too(tmp_path, garden, monkeypatch):

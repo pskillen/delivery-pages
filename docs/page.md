@@ -148,6 +148,21 @@ server has it, says how many are "not sent yet", and tries again by itself while
 nothing. When your sign-in at a proxy has ended, it says so and offers to sign in again. Answers that can't count any more,
 such as to a question that was withdrawn or on a finished delivery, stay with the reason until you copy or remove them.
 
+## After an upgrade
+
+- **Each version of the page's own scripts and styles has its own address**, `web/<version>/`, where the version is a sum of
+  all those files. Every page names the ones it belongs to. So browsers and proxies may keep these files for good, and a
+  normal reload brings the new version. Pages and data are never kept unasked.
+- **The server reads these files once, when it starts.** Restart it after an upgrade. It has only its own version, and answers
+  404 for any other.
+- **An open page notices**, because `data.json` says which version the server has (`page`). It then reloads itself and shows the
+  same place. It doesn't while you are testing, have a drawer open, have selected text, or have typed something that isn't
+  saved. Then a line with a **Reload** button says that there is a new version, and the page reloads itself when you are done.
+  Unsent answers and what you typed on the testing screens are still there afterwards. If the browser can't store them, the
+  button waits until your answers are sent.
+- **It tries once for each version.** If something in between keeps sending the old page, the line stays.
+- **An open document** doesn't ask for data, so it stays as it is until you reload it or go to another page.
+
 ## What it shows
 
 - **Home** lists every delivery by repo: those that need you, those being worked on, and finished ones. A delivery's address is

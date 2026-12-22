@@ -4,11 +4,14 @@ import { may } from "./common.js";
 import { diagram, pill, STATUS } from "./diagram.js";
 import { h, plural, shortWhen, when } from "./dom.js";
 import { foldsDone, startsOpen, stepsIn } from "./layout.js";
+import { compare, placeBefore } from "./newer.js";
+import { holdAgain } from "./question.js";
 import { resultsCard } from "./results.js";
-import { answeredBefore, cut, isSignIn, loaded, setUp } from "./sending.js";
+import { answeredBefore, cut, isBusy, isSignIn, loaded, setUp } from "./sending.js";
 import * as session from "./session.js";
 import { docRow, stepSheet } from "./sheet.js";
 import { lost, notTaken, tell, waitingNote } from "./status.js";
+import { isSafe, kept as onThisPhone } from "./unsent.js";
 
 const ASK_EVERY = 3000;
 const STILL_LOOKING_EVERY = 5 * 60_000;
@@ -73,16 +76,20 @@ async function loadNow() {
       throw new Error(`The server answered ${answer.status}`);
     } else {
       const latest = await answer.text();
-      const parsed = JSON.parse(latest);
-      const changed = latest !== text;
+      const { page, ...parsed } = JSON.parse(latest);
+      if (isReplaced(page)) return; // Before anything is made of data that may be for another version.
       const first = !data;
+      const changed = latest !== text && (first || JSON.stringify(parsed) !== JSON.stringify(data));
       failures = 0;
       trouble = null;
       if (changed && !first) keepOpen();
       data = parsed;
       text = latest;
       if (!isHome) loaded(data.answering, before, (answer) => lost(data, answer));
+      const was = first && placeBefore();
+      if (was) Object.assign(reader, was.reader);
       if (changed || before.length) draw();
+      if (was) scrollTo(0, was.scroll);
       if (changed && !first && !session.isOpen()) said.textContent = "The page has been updated.";
       if (first) look();
     }
@@ -92,6 +99,28 @@ async function loadNow() {
     if (failures > 1) trouble = "Can't reach the server, so this may be out of date. If this stays, reload the page.";
   }
   if (timely() !== drawnTimely) draw();
+}
+
+/** What a newer page that takes this one's place has to know to look the same. */
+function whereNow() {
+  const { listed, key, updates, kind, phase } = reader;
+  return { scroll: scrollY, reader: { listed, key, updates, kind, phase } };
+}
+
+/** Whether a newer page is on its way in. If it would disturb the reader, a line says that there is one. */
+function isReplaced(version) {
+  if (isBusy()) return false; // An answer is on its way. The next time will do.
+  const { waiting, drafts } = onThisPhone();
+  const hasTyped = Object.keys(drafts).length > 0;
+  const isBusyHere = dialog.open || (!isHome && session.isOpen()) || !getSelection().isCollapsed; // All typing is in a session.
+  const atRest = !data || !(hasTyped || isBusyHere); // Without data there is nothing on show yet.
+  const loses = !isSafe() && (hasTyped || waiting.length > 0);
+  const outcome = compare(version, { atRest, loses, parent: dialog.open ? dialog : document.body, whereNow });
+  if (outcome === "told") {
+    said.textContent = "There is a new version of this page.";
+    holdAgain();
+  }
+  return outcome === "reloading";
 }
 
 /** What the reader can see open stays open, even if the news is that a phase has finished or has another step. */

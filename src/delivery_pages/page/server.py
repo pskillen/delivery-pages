@@ -9,7 +9,6 @@ import logging
 import re
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from importlib.resources import files
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -22,7 +21,7 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 from ..find import repo_root
 from ..settings import Settings
 from ..store import Refused
-from . import answers, view
+from . import answers, own, view
 from .answers import as_json, drawn, tagged
 from .archive import Archive, Keeper
 from .looked import Looked
@@ -39,7 +38,6 @@ HEADERS = {
     "Referrer-Policy": "no-referrer",
     "Cache-Control": "no-cache",  # Keep a copy, but ask whether it is still right.
 }
-WEB = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
 OVERVIEW = "PROGRESS.md"  # What `delivery show --markdown` writes, and what people wrote by hand before.
 OWN = ("/data.json", "/diagrams")
 THIS_MACHINE = ("localhost", "127.0.0.1", "[::1]")
@@ -66,7 +64,7 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
         keeper.stop()
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False, lifespan=life)
-    app.state.archive, app.state.records = archive, records
+    app.state.archive, app.state.records, app.state.own = archive, records, own.load()
 
     @app.middleware("http")
     async def guard(request: Request, answer: Any) -> Response:
@@ -115,12 +113,16 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
         return PlainTextResponse(f"{text}\n", status_code=error.status_code)
 
     @app.get("/")
-    def home() -> Response:
-        return drawn("Deliveries", "", "home")
+    def home(request: Request) -> Response:
+        return drawn(request, "Deliveries", "", "home")
 
     @app.get("/data.json")
     def home_data(request: Request) -> Response:
-        return as_json(request, view.home(records.all(), records.named, settings.quiet_hours))
+        return as_json(request, view.home(records.all(), records.named, settings.quiet_hours) | page())
+
+    def page() -> dict[str, str]:
+        """The version of the page's own files, so that an open page can tell that it is an old one."""
+        return {"page": app.state.own.version}
 
     @app.get("/diagrams")
     def diagrams(request: Request) -> Response:
@@ -128,11 +130,10 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
 
     @app.get("/{name}")
     def web(name: str, request: Request) -> Response:
-        kind = WEB.get(Path(name).suffix)
-        file = files(__package__) / "web" / name
-        if not kind or not file.is_file():
+        """Under these addresses, which any version has had, nobody may keep them unasked."""
+        if name not in app.state.own.files:
             raise HTTPException(404)
-        return tagged(request, file.read_bytes(), kind)
+        return tagged(request, *app.state.own.files[name])
 
     @app.get("/{repo}/{slug}")
     def without_slash(repo: str, slug: str) -> Response:
@@ -140,8 +141,8 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
         return RedirectResponse(f"{slug}/", 307)
 
     @app.get("/{repo}/{slug}/")
-    def delivery(repo: str, slug: str) -> Response:
-        return drawn(f"{entries(repo, slug)[0].delivery.title} · {repo}", "../../", "delivery")
+    def delivery(repo: str, slug: str, request: Request) -> Response:
+        return drawn(request, f"{entries(repo, slug)[0].delivery.title} · {repo}", "../../", "delivery")
 
     @app.get("/{repo}/{slug}/data.json")
     def delivery_data(repo: str, slug: str, request: Request) -> Response:
@@ -149,7 +150,8 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
         found = entries(repo, slug)
         kept = archive.told(found[0]) if found[0].delivery.finished else None
         told = answering.told(request, *found)
-        return as_json(request, view.delivery(found, records.named, before, settings.quiet_hours, kept, told))
+        shown = view.delivery(found, records.named, before, settings.quiet_hours, kept, told)
+        return as_json(request, shown | page())
 
     writer = Writer(answering, records)
 
@@ -184,12 +186,22 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
     def file(repo: str, slug: str, path: str, request: Request) -> Response:
         return reading.file(request, entries(repo, slug)[0], path)
 
+    # After those of a delivery, because a repo may be called "web". None of its addresses is one of these.
+    @app.get("/web/{version}/{name}")
+    def versioned(version: str, name: str, request: Request) -> Response:
+        if version != app.state.own.version or name not in (*app.state.own.files, own.DIAGRAMS):
+            raise HTTPException(404)
+        response = answers.diagrams(request) if name == own.DIAGRAMS else web(name, request)
+        response.headers["Cache-Control"] = own.FOR_GOOD
+        return response
+
     return app
 
 
 def forwards(given: tuple[str, ...]) -> dict[str, str]:
     """Where each old address leads, the longest first."""
     found = {}
+    needed = own.load().files if given else {}
     for text in given:
         old, equals, new = (part.strip().rstrip("/") for part in text.partition("="))
         if (
@@ -198,7 +210,7 @@ def forwards(given: tuple[str, ...]) -> dict[str, str]:
             or not re.fullmatch(r"(https?://[^/\s]+)?(/[^/\s]+)+", new)
         ):
             raise Refused(f'the forward {text!r} must look like "/notes/pond=/deliveries/garden/pond"')
-        if old in OWN or (files(__package__) / "web" / old[1:]).is_file():
+        if old in OWN or own.ADDRESS.fullmatch(old) or old[1:] in needed:
             raise Refused(f"the forward {text!r} would take the place of {old}, which the page needs itself")
         found[old] = new
     for old, new in found.items():

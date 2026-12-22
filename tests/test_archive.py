@@ -738,7 +738,9 @@ def test_forwards_that_lead_to_an_old_address(tmp_path, forwards):
         start(tmp_path, forwards=forwards)
 
 
-@pytest.mark.parametrize("old", ["/app.js", "/page.css", "/data.json", "/diagrams"])
+@pytest.mark.parametrize(
+    "old", ["/app.js", "/page.css", "/data.json", "/diagrams", "/web", "/web/0123456789abcdef/app.js"]
+)
 def test_a_forward_never_takes_what_the_page_needs(tmp_path, old):
     with pytest.raises(Refused, match="which the page needs itself"):
         start(tmp_path, forwards=(f"{old}=/a/b",))

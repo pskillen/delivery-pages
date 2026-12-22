@@ -114,6 +114,15 @@ function hold(seal) {
   }, HOLD);
 }
 
+/** Something above has moved the buttons, so a tap may be meant for what was there. */
+export function holdAgain() {
+  if (request == null) return;
+  const was = gap;
+  hold(request);
+  gap = was;
+  page.refresh();
+}
+
 function letGo() {
   clearTimeout(holding);
   holding = request = null;
