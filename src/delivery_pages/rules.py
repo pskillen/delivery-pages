@@ -486,12 +486,12 @@ def finished_means_settled(data: Data) -> Iterator[str]:
         return
     for step in _items(data, "steps"):
         if "stages" in step:
-            settled = step["stages"]["check"] == w.DONE or step.get("hold") == w.DROPPED
+            settled = step["stages"]["check"] == w.DONE or step.get("hold") in w.SETTLED
         else:
             settled = step.get("status") in w.SETTLED
         if not settled:
             yield (
-                f"step {step['id']}: a finished delivery can't have unfinished steps. Finish, drop or remove "
+                f"step {step['id']}: a finished delivery can't have unfinished steps. Finish, park, drop or remove "
                 f"it before `delivery finish`, or use `delivery reopen`"
             )
 

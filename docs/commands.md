@@ -132,7 +132,8 @@ out of the record and leaves the file alone.
   `--after` replaces the whole list.
 - `phase remove` needs an empty phase. `step remove` needs a step that nothing waits on; add `--all` if it has asks or
   documents, which are removed from the record with it.
-- `finish` needs every build step to be done or dropped, and every other step to be done, parked or dropped. A finished record refuses changes until `delivery reopen`.
+- `finish` needs every step to be done, parked or dropped. It names the steps still parked, so they aren't forgotten. A
+  finished record refuses changes until `delivery reopen`.
 - To undo a stage recorded by mistake, edit the file by hand and run `delivery check`.
 
 ## Settings

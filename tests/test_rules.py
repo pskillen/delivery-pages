@@ -258,8 +258,8 @@ def test_a_hold_is_never_done_and_only_for_builds(garden):
     assert "only build steps have a `hold`" in only_problem(garden)
 
 
-@pytest.mark.parametrize(("hold", "settled"), [("dropped", True), ("parked", False), ("blocked", False)])
-def test_only_a_dropped_build_is_settled(garden, hold, settled):
+@pytest.mark.parametrize(("hold", "settled"), [("dropped", True), ("parked", True), ("blocked", False)])
+def test_a_parked_or_dropped_build_is_settled(garden, hold, settled):
     garden |= {"finished": "2030-05-01T10:00Z", "steps": garden["steps"][2:], "asks": []}
     step(garden, "layout").update({"after": [], "hold": hold} | ({"blocked-by": "Frost"} if hold == "blocked" else {}))
     assert any("can't have unfinished steps" in p for p in problems(garden)) != settled

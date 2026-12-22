@@ -101,7 +101,7 @@ read as local time.
 | Texts have a longest length | Detail goes in a note |
 | A hold can't make a step done, and a step that has passed its check can't be on hold | Only a passed check finishes a step |
 | A blocked step says what it waits on | |
-| In a finished delivery every build step is done or dropped, and every other step done, parked or dropped | |
+| In a finished delivery every step is done, parked or dropped | |
 | Anchors, aliases and merges aren't allowed | One change would alter two places |
 
 ## Reading it from Python

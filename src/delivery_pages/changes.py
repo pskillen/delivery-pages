@@ -493,7 +493,8 @@ def log(data: Data, text: str) -> str:
 def finish(data: Data) -> str:
     _open(data)
     data["finished"] = now()
-    return f"delivery {data['delivery']} is finished"
+    parked = [s["id"] for s in data.get("steps", []) if status_of(s) == w.PARKED]
+    return f"delivery {data['delivery']} is finished" + (f". Still parked: {', '.join(parked)}" if parked else "")
 
 
 def reopen(data: Data) -> str:

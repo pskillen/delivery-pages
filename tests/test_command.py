@@ -192,13 +192,22 @@ def test_a_hold_cannot_finish_a_step_or_cover_a_finished_one(built, delivery):
     assert "can't be on hold" in delivery.refused("step", "hold", "layout", "parked")
 
 
-def test_only_a_dropped_step_lets_the_delivery_finish(built, delivery):
+def test_finishing_with_a_held_step(built, delivery):
+    delivery.ok("step", "add", "sow", "Sow", "--phase", "beds", "--kind", "research")
     delivery.ok("step", "hold", "layout", "blocked", "--by", "Frost")
-    assert "unfinished steps" in delivery.refused("finish")
+    delivery.ok("step", "status", "sow", "blocked", "--by", "Frost")
+    said = delivery.refused("finish")
+    assert "step layout: a finished delivery can't have" in said
+    assert "step sow: a finished delivery can't have" in said
     delivery.ok("step", "hold", "layout", "parked")
-    assert "unfinished steps" in delivery.refused("finish")
+    delivery.ok("step", "status", "sow", "parked")
+    assert delivery.ok("finish") == "delivery herb-garden is finished. Still parked: layout, sow"
+    assert step(built).status == "parked"
+    assert "Bed layout (parked, stopped at Check)" in delivery.ok("show", "--markdown")
+    delivery.ok("reopen")
     delivery.ok("step", "hold", "layout", "dropped")
-    delivery.ok("finish")
+    delivery.ok("step", "status", "sow", "dropped")
+    assert delivery.ok("finish") == "delivery herb-garden is finished"
 
 
 @pytest.mark.parametrize("kind", ["build", "research"])
