@@ -287,6 +287,13 @@ def test_finished_stages_stay_finished(built, delivery):
     assert "Check is failed" in delivery.refused("stage", "layout", "check", "pass", *CHECKER)
 
 
+def test_passing_twice_points_to_a_fix(built, delivery):
+    delivery.ok("stage", "layout", "check", "pass", *CHECKER)
+    said = delivery.refused("stage", "layout", "check", "pass", *CHECKER)
+    assert "already passed" in said
+    assert "layout fix start" in said
+
+
 def test_a_session_keeps_its_agent(built, delivery):
     said = delivery.refused("stage", "layout", "check", "pass", "--agent", "Sonnet", "--session", "s1")
     assert said.endswith("already recorded as Opus. Give --agent Opus, or Sonnet's own --session")
