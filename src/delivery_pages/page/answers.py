@@ -3,10 +3,7 @@
 import hashlib
 import json
 import os
-from base64 import b64encode
-from functools import cache
 from html import escape
-from importlib.resources import files as resources
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +11,7 @@ from fastapi import Request, Response
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from .. import files
-from . import sealed
+from . import own, sealed
 
 # Pictures may come from the text itself (`data:`) or be drawn on the spot (`blob:`). Neither can run anything.
 DOCUMENT_POLICY = (
@@ -29,35 +26,39 @@ def count(n: int, what: str) -> str:
     return f"{n} {what}" if n == 1 else f"{n} {what}s"
 
 
-def drawn(title: str, root: str, kind: str) -> Response:
+def drawn(request: Request, title: str, root: str, kind: str) -> Response:
     """A page that the browser fills in from `data.json`."""
     body = (
         f'<div class="wrap" id="app" data-page="{kind}"><p class="mut">Loading…</p></div>'
         f'<noscript><p class="wrap">This page needs JavaScript to draw the diagram.</p></noscript>'
-        f'<script type="module" src="{root}app.js"></script>'
+        f'<script type="module" src="{_own(request, root)}app.js"></script>'
     )
-    return _whole_page(title, root, body)
+    return HTMLResponse(_html(request, title, root, body))
 
 
 def document(request: Request, title: str, root: str, body: str, status: int) -> Response:
     """A page that is complete as it comes. `document.js` draws the diagrams in it."""
-    body = f'{body}<script type="module" src="{root}document.js" data-diagrams="{root}diagrams"></script>'
-    response = tagged(request, _html(title, root, body).encode("utf-8", "replace"), "text/html", status)
+    web = _own(request, root)
+    body = f'{body}<script type="module" src="{web}document.js" data-diagrams="{web}{own.DIAGRAMS}"></script>'
+    response = tagged(request, _html(request, title, root, body), "text/html", status)
     response.headers["Content-Security-Policy"] = DOCUMENT_POLICY
     return response
 
 
-def _whole_page(title: str, root: str, body: str) -> Response:
-    return HTMLResponse(_html(title, root, body).encode("utf-8", "replace"))
+def _own(request: Request, root: str) -> str:
+    """Where the page's own files are, as this version of them."""
+    return f"{root}web/{request.app.state.own.version}/"
 
 
-def _html(title: str, root: str, body: str) -> str:
-    return (
+def _html(request: Request, title: str, root: str, body: str) -> bytes:
+    web = _own(request, root)
+    html = (
         f'<!doctype html><html lang="en"><head><meta charset="utf-8">'
         f'<meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(title)}</title>'
-        f'<link rel="icon" href="{root}icon.svg"><link rel="stylesheet" href="{root}page.css">'
-        f'<script src="{root}theme.js"></script></head><body>{body}</body></html>'
+        f'<link rel="icon" href="{web}icon.svg"><link rel="stylesheet" href="{web}page.css">'
+        f'<script src="{web}theme.js"></script></head><body>{body}</body></html>'
     )
+    return html.encode("utf-8", "replace")
 
 
 def as_json(request: Request, data: Any) -> Response:
@@ -105,21 +106,7 @@ def mock_up(request: Request, html: str) -> Response:
 
 
 def diagrams(request: Request) -> Response:
-    """The frame that `document.js` has diagrams drawn in."""
-    return _framed(request, *_diagrams())
-
-
-@cache
-def _diagrams() -> tuple[bytes, str]:
-    folder = resources(__package__) / "web" / "mermaid"
-    scripts = [(folder / name).read_text("utf-8") for name in ("mermaid.min.js", "frame.js")]
-    allowed = " ".join(f"'sha256-{b64encode(hashlib.sha256(s.encode()).digest()).decode()}'" for s in scripts)
-    policy = (
-        f"sandbox allow-scripts; default-src 'none'; script-src {allowed}; style-src 'unsafe-inline'; "
-        f"base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
-    )
-    html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Diagrams</title></head><body>'
-    return (html + "".join(f"<script>{s}</script>" for s in scripts) + "</body></html>").encode(), policy
+    return _framed(request, *request.app.state.own.diagrams)
 
 
 def _framed(request: Request, content: bytes, policy: str) -> Response:

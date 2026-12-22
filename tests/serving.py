@@ -88,10 +88,13 @@ def canary(folder: Path) -> Iterator[tuple[int, list[str]]]:
 
 
 @contextmanager
-def proxied(port: int, prefix: str, public_name: str, without: str = "") -> Iterator[tuple[int, list[str]]]:
+def proxied(
+    port: int, prefix: str, public_name: str, without: str = "", keep: str = ""
+) -> Iterator[tuple[int, list[str]]]:
     """Like nginx with `location /prefix/ { proxy_pass http://127.0.0.1:port/; }`. Yields its port and what it hears.
 
-    It can pass requests on `without` one header.
+    It can pass requests on `without` one header, and `keep` says how long browsers may keep scripts and
+    styles, whatever the server says.
     """
     asked: list[str] = []
 
@@ -109,6 +112,8 @@ def proxied(port: int, prefix: str, public_name: str, without: str = "") -> Iter
             body = answer.read()
             self.send_response(answer.status)
             for name, value in answer.getheaders():
+                if keep and name.lower() == "cache-control" and self.path.endswith((".js", ".css")):
+                    value = keep
                 if name.lower() not in ("content-length", "transfer-encoding", "connection"):
                     self.send_header(name, value)
             if answer.status not in (204, 304):
