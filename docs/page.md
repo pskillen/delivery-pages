@@ -112,7 +112,8 @@ become links, because the page loads nothing from anywhere else.
   open other pages. Its pictures, styles and scripts are put into it as it is sent, so those from other sites, and addresses
   that a script makes up, don't work. What it stores is forgotten when you leave.
 - **Limits.** Text over 2 MB isn't shown, nor HTML over 32 MB with its parts. Laying out a document may take 10 seconds; one that
-  needs more is shown as plain text, with a note. Other pages don't wait for it.
+  needs more is shown as plain text, with a note, and so is one that arrives while ten others over 50 KB are being laid out.
+  Smaller documents and other pages don't wait for those.
 
 **What is never served:** anything hidden, such as `.env`; data files called something like a secret, such as
 `credentials.json`, or in a folder called so, such as `secrets`; other kinds of file; clones, worktrees and folders of code, such as `src` and `node_modules`, even if someone published a file in one; and

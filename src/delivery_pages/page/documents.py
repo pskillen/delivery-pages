@@ -23,7 +23,9 @@ log = logging.getLogger(__name__)
 LARGEST = 2_000_000  # Bytes of text.
 LARGEST_PAGE = 12_000_000  # Characters of HTML.
 SECONDS = 10.0  # How long one text may take.
-AT_ONCE = 3
+SMALL = 50_000  # Characters. Even an awkward text of this size takes only seconds, and most take a tenth of one.
+AT_ONCE = 2  # Of the small ones, and as many of the others, so that a small one never waits for a large one.
+MOST_WAITING = 10  # Large ones. Each keeps a thread of the server from answering anything else.
 REMEMBERED = 40_000_000  # Characters of HTML.
 
 
@@ -38,6 +40,10 @@ class _TooMuch(Exception):
     pass
 
 
+class _Busy(Exception):
+    pass
+
+
 class Renderer:
     """Renders each text once, in a process of its own that is stopped when it takes too long."""
 
@@ -46,10 +52,24 @@ class Renderer:
         self._done: OrderedDict[str, dict[str, Any] | None] = OrderedDict()  # None for a text that was too much.
         self._size = 0
         self._doing: dict[str, threading.Event] = {}
-        self._places = threading.Semaphore(AT_ONCE)
+        self._places = {small: threading.Semaphore(AT_ONCE) for small in (True, False)}
+        self._waiting = 0
 
     def render(self, **job: str) -> dict[str, Any]:
+        """It fails with `_TooMuch` or, for now, with `_Busy`."""
         key = hashlib.sha256(json.dumps(job).encode()).hexdigest()
+        small = len(job["text"]) <= SMALL
+        with self._lock:
+            if not small and key not in self._done and self._waiting >= MOST_WAITING:
+                raise _Busy
+            self._waiting += not small
+        try:
+            return self._render(key, job, self._places[small])
+        finally:
+            with self._lock:
+                self._waiting -= not small
+
+    def _render(self, key: str, job: dict[str, str], places: threading.Semaphore) -> dict[str, Any]:
         while True:
             with self._lock:
                 if key in self._done:
@@ -63,7 +83,7 @@ class Renderer:
                 doing.wait()
                 continue
             try:
-                with self._places:
+                with places:
                     result = self._run(job)
                 self._remember(key, result)
             finally:
@@ -154,8 +174,12 @@ def _show(renderer: Renderer, root: Path, path: str, notes: str, pictures: str) 
         )
     try:
         result = renderer.render(text=text, path=path, notes=notes, pictures=pictures)
-    except _TooMuch:
+    except (_TooMuch, _Busy) as error:
         said = "This file is too much to lay out, so here is its text as it was written."
+        if isinstance(error, _Busy):
+            said = (
+                "Too many large files are being laid out, so here is the text as it was written. Reload to try again."
+            )
         return Shown(f'{sorry(said)}<article class="md"><pre class="plain">{escape(text)}</pre></article>')
     return Shown(f'<article class="md">{result["html"]}</article>', result["titled"], result["contents"])
 

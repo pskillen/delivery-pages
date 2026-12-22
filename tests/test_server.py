@@ -755,6 +755,33 @@ def test_other_pages_do_not_wait_for_an_awkward_document(client, garden, monkeyp
     assert slowest < 2
 
 
+def test_awkward_documents_hold_up_nobody_else(tmp_path, client, garden, monkeypatch):
+    """More of them at once than are laid out at once, and more than may wait."""
+    monkeypatch.setattr(documents, "SECONDS", 3)
+    monkeypatch.setattr(documents, "MOST_WAITING", 5)
+    pond = put(tmp_path, invented.settled() | {"delivery": "pond", "title": "Dig a pond"})
+    for n in range(7):
+        write(pond, f"awkward/{n}.md", f"{n}\n" + ("[a](" * 25 + "\n") * 19_000)
+    said = []
+    waiting = [
+        threading.Thread(target=lambda n=n: said.append(client.get(f"/allotment/pond/files/awkward/{n}.md").text))
+        for n in range(7)
+    ]
+    for thread in waiting:
+        thread.start()
+    time.sleep(0.5)
+    write(garden, "docs/plan.md", "# Small " + "word " * 5_000)
+    start = time.monotonic()
+    assert '<h1 id="small-' in client.get(f"{GARDEN}/docs/plan").text
+    assert client.get(f"{GARDEN}/data.json").status_code == 200
+    assert time.monotonic() - start < 3
+    assert any(thread.is_alive() for thread in waiting)
+    for thread in waiting:
+        thread.join()
+    assert sum("Reload to try again" in text for text in said) == 2
+    assert sum("too much to lay out" in text for text in said) == 5
+
+
 def test_a_text_is_laid_out_once(monkeypatch):
     runs = []
 
@@ -765,7 +792,7 @@ def test_a_text_is_laid_out_once(monkeypatch):
 
     renderer = documents.Renderer()
     monkeypatch.setattr(documents.Renderer, "_run", staticmethod(run))
-    at_once = [threading.Thread(target=renderer.render, kwargs={"path": "a"}) for _ in range(5)]
+    at_once = [threading.Thread(target=renderer.render, kwargs={"path": "a", "text": ""}) for _ in range(5)]
     for thread in at_once:
         thread.start()
     for thread in at_once:
@@ -773,7 +800,7 @@ def test_a_text_is_laid_out_once(monkeypatch):
     assert runs == ["a"]
     monkeypatch.setattr(documents, "REMEMBERED", 25)
     for path in ("b", "a", "c", "a", "b"):
-        renderer.render(path=path)
+        renderer.render(path=path, text="")
     assert runs == ["a", "b", "c", "b"]
 
 
