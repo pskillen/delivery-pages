@@ -108,8 +108,30 @@ def test_a_long_chain_is_no_loop(garden):
     assert problems(garden) == []
 
 
-@pytest.mark.parametrize(("kind", "field"), w.LIMITS)
-def test_every_limited_text(garden, kind, field):
+LIMITS = [  # As promised in docs/record.md, and written out so that a changed limit fails here.
+    ("delivery", "title", 60),
+    ("phase", "title", 48),
+    ("phase", "milestone", 40),
+    ("step", "title", 48),
+    ("step", "outcome", 140),
+    ("step", "failure", 140),
+    ("step", "blocked-by", 100),
+    ("run", "agent", 24),
+    ("ask", "text", 140),
+    ("ask", "recommend", 100),
+    ("ask", "why", 200),
+    ("ask", "answer", 200),
+    ("doc", "title", 60),
+    ("update", "text", 140),
+]
+
+
+def test_no_limit_is_untested():
+    assert len(w.LIMITS) == len(LIMITS)
+
+
+@pytest.mark.parametrize(("kind", "field", "limit"), LIMITS)
+def test_every_limited_text(garden, kind, field, limit):
     step(garden, "survey").update({"status": "blocked", "blocked-by": "Rain", "outcome": "Clay"})
     step(garden, "layout")["failure"] = "Shade"
     garden["asks"].append({"id": "old", "step": "pick", "text": "Old?", "state": "answered", "answer": "Yes"})
@@ -122,7 +144,6 @@ def test_every_limited_text(garden, kind, field):
         "doc": garden["docs"][0],
         "update": garden["updates"][0],
     }[kind]
-    limit = w.LIMITS[kind, field]
     item[field] = "x" * limit
     assert problems(garden) == []
     item[field] = "x" * (limit + 1)
