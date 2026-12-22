@@ -1,6 +1,6 @@
 """What the answers to a guided ask mean: which rows are asked, what was as expected, and what counts as permission.
 
-A guided ask is one with questions. A question with rows, such as Front and Back, takes an answer for each. Everything that
+A guided ask is one with questions. A question with rows, such as Front and Back, takes an answer for each. All that
 shows, counts or checks answers asks here, so that no two places can disagree.
 """
 
