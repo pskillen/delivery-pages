@@ -8,7 +8,7 @@ from pathlib import Path
 
 import invented
 import pytest
-from serving import proxied, put, running, settings
+from serving import canary, proxied, put, running, settings
 
 from delivery_pages import changes, cli, store
 from delivery_pages.page import records
@@ -674,20 +674,73 @@ def test_a_mock_up_works_but_reaches_nothing(garden, tab, monkeypatch):
     asked = []
     tab.goto(address)
     tab.on("request", lambda r: asked.append(r.url))
-    for show in (f"{address}docs/mock", f"{address}docs/mock?frame"):
+    for show in (f"{address}docs/mock", f"{address}docs/mock?alone"):
         tab.goto(show)
-        inner = tab.frame_locator("iframe.mock") if "frame" not in show else tab
+        inner = tab.frame_locator("iframe.mock")
         title = inner.get_by_role("heading", name="fetched")
         title.wait_for()
         said = json.loads(title.inner_text())
         expected = dict.fromkeys(("cookies", "popup", "fetched", "image", "script"), "refused") | {"storage": "worked"}
         assert expected.items() <= said.items()
-        if inner is not tab:
-            assert (said["parent"], said["top"]) == ("refused", "refused")
+        assert (said["parent"], said["top"]) == ("refused", "refused")
         assert title.evaluate("(e) => getComputedStyle(e).color") == "rgb(1, 2, 3)"
         assert inner.locator("img").first.evaluate("(e) => e.naturalWidth") == 1
-        assert tab.url == show or inner is tab
+        assert tab.url == show
     assert not [url for url in asked if "harm-popup" in url or "harm-form" in url or "data.json" in url]
+    tab.said.clear()
+
+
+WAYS_OUT = {
+    "location": "<script>location.href = 'http://OUT/?' + document.title</script>",
+    "refresh": "<meta http-equiv=refresh content='0;url=http://OUT/'>",
+    "refresh before all else": "<!--><meta http-equiv=refresh content='0;url=http://OUT/'>--><!doctype html>",
+    "link": "<a id=go href='http://OUT/'>Go</a>",
+    "speculation": """<script type=speculationrules>
+      {"prefetch": [{"source": "list", "urls": ["http://OUT/"]}], "prerender": [{"source": "list", "urls": ["http://OUT/"]}]}
+      </script>""",
+    "call": """<script>
+      const call = new RTCPeerConnection(
+        { iceServers: [{ urls: "turn:OUT?transport=udp", username: "words", credential: "x" }] });
+      call.createDataChannel("a");
+      call.createOffer().then((offer) => call.setLocalDescription(offer));
+      </script>""",
+}
+
+
+@pytest.mark.parametrize("way", WAYS_OUT)
+def test_a_mock_up_has_no_way_out(tmp_path, tab, way):
+    """Whichever way its address is opened. The canary really hears each of them when nothing stops it."""
+    path = put(tmp_path, invented.garden())
+
+    def visit(address) -> None:
+        tab.goto(address, wait_until="commit")
+        tab.wait_for_timeout(300)
+        for frame in tab.frames:
+            if frame.locator("#go").count():
+                frame.locator("#go").click(no_wait_after=True)
+        tab.wait_for_timeout(300)
+
+    with (
+        canary(path.parent) as (outside, heard),
+        running(settings(tmp_path, allowed_hosts=("pages.example",))) as port,
+        proxied(port, "", "pages.example", without="sec-fetch-dest") as (old, _),
+    ):
+        write(path, "mock.html", WAYS_OUT[way].replace("OUT", f"127.0.0.1:{outside}") + "<title>Mock</title><p>Words")
+        visit(f"http://127.0.0.1:{outside}/mock.html")
+        for _ in range(100):
+            if heard:
+                break
+            tab.wait_for_timeout(50)
+        assert heard
+        tab.goto("about:blank")
+        tab.wait_for_timeout(100)
+        heard.clear()
+        for server in (port, old):  # An old browser doesn't say what it wants a page for.
+            for address in ("mock.html", "mock.html?alone", "mock.html?frame"):
+                visit(f"http://127.0.0.1:{server}/allotment/herb-garden/files/{address}")
+                assert tab.url.partition("?")[0].endswith("/files/mock.html")
+                assert tab.locator("iframe.mock").count() == 1, address
+                assert heard == [], address
     tab.said.clear()
 
 

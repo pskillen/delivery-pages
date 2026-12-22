@@ -1,7 +1,11 @@
 """HTML mock-ups, shown so that their scripts work and can reach nothing.
 
-The browser treats a mock-up as a site of its own that has no storage, no network and no way to its surroundings. So
-whatever it is made of is put inside it here. Asking for the parts one by one would also fail wherever a login stands in
+The browser treats a mock-up as a site of its own that has no storage, no network and no way to its surroundings. That
+holds only in a frame of a page whose policy keeps the frame here: no policy of its own stops a page that has a tab to
+itself from going elsewhere, and taking along what it holds. So a mock-up is never given a tab to itself. What policies
+don't cover is taken from its scripts at the start, as well as that can be done.
+
+Whatever it is made of is put inside it here. Asking for the parts one by one would also fail wherever a login stands in
 front of the page, because browsers send no cookies with what a sealed frame asks for.
 """
 
@@ -22,14 +26,22 @@ POLICY = (
     "frame-ancestors 'self'"
 )
 
-# A sealed page that so much as touches these fails, and many mock-ups remember a theme in them.
-STORAGE = (
-    "<script>for(const name of ['localStorage','sessionStorage']){const kept=new Map();"
+FIRST = (
+    "<script>"
+    # A browser that doesn't say what it wants a page for may have opened it in a tab of its own. Nothing after this is
+    # read then.
+    "if(self===top){stop();location.replace('?alone')}"
+    # Calls between browsers, which can carry anything to anywhere.
+    "for(const name of Object.getOwnPropertyNames(window))if(/^(webkit|moz)?RTC/.test(name))"
+    "Object.defineProperty(window,name,{value:undefined});"
+    # A sealed page that so much as touches these fails, and many mock-ups remember a theme in them.
+    "for(const name of ['localStorage','sessionStorage']){const kept=new Map();"
     "Object.defineProperty(window,name,{value:{getItem:k=>kept.get(String(k))??null,"
     "setItem:(k,v)=>void kept.set(String(k),String(v)),removeItem:k=>void kept.delete(String(k)),"
     "clear:()=>kept.clear(),key:n=>[...kept.keys()][n]??null,get length(){return kept.size}}})}</script>"
 )
-START = re.compile(r"<head\b[^>]*>|<html\b[^>]*>|<!doctype[^>]*>", re.IGNORECASE)
+# Only what can come before a page's first tag, and does nothing.
+START = re.compile(r"(?:[\s\ufeff]|<!--(?:[^<>-]|-(?!-))*-->)*<!doctype[^>]*>", re.IGNORECASE)
 
 Read = Callable[[str], bytes | None]
 
@@ -78,9 +90,9 @@ def sealed(text: str, path: str, read: Read) -> str:
         return files.ATTRIBUTE.sub(attribute, found[0])
 
     text = files.TAG.sub(tag, _styles(text, folder, inside))
-    start = START.search(text)
+    start = START.match(text)
     at = start.end() if start else 0
-    return text[:at] + STORAGE + text[at:]
+    return text[:at] + FIRST + text[at:]
 
 
 def _folder(path: str) -> str:

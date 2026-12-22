@@ -99,26 +99,29 @@ location /notes/herb-garden/ {
 
 The page shows Markdown with tables, checklists, footnotes, coloured code, pictures, recordings and Mermaid diagrams, and
 plain text, YAML, JSON, CSV and logs as they are. Checklists are only for looking at. HTML inside Markdown works if it is
-harmless, such as `<details>`. Other tags go and leave their text, and scripts, styles, drop-down lists and `<svg>` go with all
-that is in them. A word such as `<slug>` stays as text, and so does a bare `<time>` that nothing closes. Pictures from other sites
-become links, because the page loads nothing from anywhere else.
+harmless, such as `<details>`. Other tags go and leave their text, and scripts, styles, drop-down lists and `<svg>` go with
+all that is in them. A word such as `<slug>` stays as text, and so does a bare `<time>` that nothing closes. Pictures from
+other sites become links, because the page loads nothing from anywhere else.
 
 - **Versions.** `delivery doc publish` keeps a copy of each version with its pictures, and the document links to them all. If
   you approved an earlier one, it says so. The page shows the published version, and says when the file has changed since.
 - **Diagrams** too wide to read at the page's width scroll sideways, with a button to see the whole.
 - **Links between files** work, whether or not the other file was published.
 - **Other files**, on the Documents tab, lists the notes, pictures and mock-ups in the delivery's folder that nobody published.
-- **HTML mock-ups** run their scripts in a sealed frame. It can't load anything, read or change the rest of the page, or
-  open other pages. Its pictures, styles and scripts are put into it as it is sent, so those from other sites, and addresses
+- **HTML mock-ups** run their scripts in a sealed frame, also when you open one on its own. It can't load anything, read or
+  change the rest of the page, or go to another one. The one gap is WebRTC, the way browsers call each other, which a page's
+  policy doesn't cover. It is taken from a mock-up's scripts, but one that is out to get round that can still send out what
+  the mock-up holds. Its pictures, styles and scripts are put into it as it is sent, so those from other sites, and addresses
   that a script makes up, don't work. What it stores is forgotten when you leave.
-- **Limits.** Text over 2 MB isn't shown, nor HTML over 32 MB with its parts. Laying out a document may take 10 seconds; one that
-  needs more is shown as plain text, with a note, and so is one that arrives while ten others over 50 KB are being laid out.
-  Smaller documents and other pages don't wait for those.
+- **Limits.** Text over 2 MB isn't shown, nor HTML over 32 MB with its parts. Laying out a document may take 10 seconds; one
+  that needs more is shown as plain text, with a note, and so is one that arrives while ten others over 50 KB are being laid
+  out. Smaller documents and other pages don't wait for those.
 
 **What is never served:** anything hidden, such as `.env`; data files called something like a secret, such as
-`credentials.json`, or in a folder called so, such as `secrets`; other kinds of file; clones, worktrees and folders of code, such as `src` and `node_modules`, even if someone published a file in one; and
-anything that a symbolic link leads to outside the delivery's folder. A hard link can't be told from an ordinary file, and
-a name is only a hint, so keep secrets out of the folder.
+`credentials.json`, or in a folder called so, such as `secrets`; other kinds of file; clones, worktrees and folders of code,
+such as `src` and `node_modules`, even if someone published a file in one; and anything that a symbolic link leads to outside
+the delivery's folder. A hard link can't be told from an ordinary file, and a name is only a hint, so keep secrets out of the
+folder.
 
 ## After a delivery is finished
 

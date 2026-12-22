@@ -111,16 +111,16 @@ Other options: `--recommend`, `--why`, and `--doc` for something to read first.
 Publishing the same file later makes a new version if its content or one of its pictures has changed, and does nothing if
 neither has. A new version starts as a `draft`, and the record remembers which version was approved.
 
-Each version is copied, with the pictures it shows, to `.versions/<id>/<version>/` beside the record, so that the page can still
-show it later. Pictures that are missing, over 20 MB or outside the folder are left out, and the command says which. Hidden files,
-data files named like secrets, and files in clones or folders of code can't be published.
+Each version is copied, with the pictures it shows, to `.versions/<id>/<version>/` beside the record, so that the page can
+still show it later. Pictures that are missing, over 20 MB or outside the folder are left out, and the command says which.
+Hidden files, data files named like secrets, and files in clones or folders of code can't be published.
 
 The title comes from the first Markdown heading and the id from the file's name; `--title` and `--id` override them. To
 move a document, publish the new path with the old `--id`.
 
 `delivery doc mark <id> <state>` sets `draft`, `review`, `approved` or `read`. `delivery doc remove <id>` takes a document
-out of the record and leaves the file and the copies alone. If another document gets the same id later, it starts at version 1
-and the old copies move to `.versions/<id>.1/`.
+out of the record and leaves the file and the copies alone. If another document gets the same id later, it starts at version
+1 and the old copies move to `.versions/<id>.1/`.
 
 ## Reading
 

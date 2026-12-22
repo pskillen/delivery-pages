@@ -167,11 +167,7 @@ def _show(renderer: Renderer, root: Path, path: str, notes: str, pictures: str) 
             return Shown(sorry(f"This file is too large to show: {path}."))
         text = "" if kind in files.HTML else file.read().decode("utf-8", "replace")
     if kind in files.HTML:
-        # Its address is that of the page it is on, with `?frame`.
-        return Shown(
-            f'<p><a class="btn" href="?frame">Open on its own</a></p>'
-            f'<iframe class="mock" src="?frame" sandbox="allow-scripts" title="{name}"></iframe>'
-        )
+        return Shown(f'<p><a class="btn" href="?alone">Open on its own</a></p>{framed(path)}')
     try:
         result = renderer.render(text=text, path=path, notes=notes, pictures=pictures)
     except (_TooMuch, _Busy) as error:
@@ -182,6 +178,12 @@ def _show(renderer: Renderer, root: Path, path: str, notes: str, pictures: str) 
             )
         return Shown(f'{sorry(said)}<article class="md"><pre class="plain">{escape(text)}</pre></article>')
     return Shown(f'<article class="md">{result["html"]}</article>', result["titled"], result["contents"])
+
+
+def framed(path: str) -> str:
+    """The frame for the mock-up at `path`, whose address is that of the page it is on, with `?frame`."""
+    name = escape(PurePosixPath(path).name)
+    return f'<iframe class="mock" src="?frame" sandbox="allow-scripts" title="{name}"></iframe>'
 
 
 def _is_html(name: str) -> bool:

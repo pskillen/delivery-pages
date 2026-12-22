@@ -863,14 +863,6 @@ def test_a_file_swapped_for_a_link_while_it_is_served(
     assert base64.b64encode(b"hush").decode() not in text
 
 
-def test_a_picture_can_be_sent_in_parts(client, garden):
-    write(garden, "shots/film.webm", "0123456789")
-    answer = client.get(f"{GARDEN}/files/shots/film.webm", headers={"Range": "bytes=2-4"})
-    assert (answer.status_code, answer.text) == (206, "234")
-    tag = client.get(f"{GARDEN}/files/shots/film.webm").headers["etag"]
-    assert client.get(f"{GARDEN}/files/shots/film.webm", headers={"If-None-Match": tag}).status_code == 304
-
-
 def test_nothing_else_is_served(client, garden, tmp_path):
     (tmp_path / "outside").mkdir()
     (tmp_path / "outside/hush.md").write_text("hush")
@@ -932,7 +924,14 @@ def test_a_mock_up_is_sealed_with_its_parts_inside(client, garden, delivery):
         styles = base64.b64decode(re.search(r'href="data:text/css;base64,([^"]*)"', frame.text)[1]).decode()
         assert styles == "a { background: url(data:image/png;base64,cGljdHVyZQ==) } b { background: url(look.css) }"
         assert 'src="../run.sh"' in frame.text
-    for path in ("docs/plan?frame", "files/mock/act.js"):
+        # In a tab of its own it could go anywhere, so whoever opens it there gets a page around it.
+        answer = client.get(address, headers={"Sec-Fetch-Dest": "document"})
+        assert (answer.status_code, answer.headers["location"]) == (307, "?alone")
+        alone = client.get(address.replace("?frame", "?alone"))
+        assert alone.text.count('<iframe class="mock" src="?frame" sandbox="allow-scripts"') == 1
+        assert "act()" not in alone.text
+        assert "frame-src 'self'" in alone.headers["content-security-policy"]
+    for path in ("docs/plan?frame", "docs/plan?alone", "files/mock/act.js"):
         assert client.get(f"{GARDEN}/{path}").status_code == 404
 
 

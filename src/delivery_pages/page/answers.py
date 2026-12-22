@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Request, Response
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 
 from .. import files
 from . import sealed
@@ -94,7 +94,14 @@ def media(request: Request, real: Path) -> Response:
 
 
 def mock_up(request: Request, html: str) -> Response:
-    return _framed(request, html.encode("utf-8", "replace"), sealed.POLICY)
+    """For a frame. Whoever opens its address in a tab gets a page around it, see `sealed`."""
+    if request.headers.get("sec-fetch-dest", "iframe") != "iframe":
+        response: Response = RedirectResponse("?alone", 307)
+    else:
+        response = _framed(request, html.encode("utf-8", "replace"), sealed.POLICY)
+        response.headers["X-DNS-Prefetch-Control"] = "off"  # Even asking for the name of a site tells it something.
+    response.headers["Vary"] = "Sec-Fetch-Dest"
+    return response
 
 
 def diagrams(request: Request) -> Response:

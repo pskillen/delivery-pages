@@ -19,6 +19,7 @@ from . import answers, documents, view
 from .records import Entry
 
 LIST_AGAIN_SECONDS = 10.0
+MOCK_UP = {"frame", "alone"}
 
 
 def _note(html: str) -> str:
@@ -44,10 +45,10 @@ class Reading:
                 404, f"There is no copy of version {number} of {doc.title}. It is at version {doc.version}."
             )
         folder, path = (copy.folder, copy.path) if copy else (root, doc.path)
-        if "frame" in request.query_params:
-            return _framed(request, folder, path)
-
         up = "../" if version is None else "../../"
+        if request.query_params.keys() & MOCK_UP:
+            return _mock_up(request, folder, path, f"{doc.title} · {slug}", up)
+
         pictures = f"{up}docs/{name}/v{number}/" if copy else f"{up}files/"
         shown = documents.show(self._renderer, folder, path, f"{up}files/", pictures)
         state = view.standing(doc.state, doc.reader)
@@ -81,7 +82,7 @@ class Reading:
         clean = path.strip("/")
         up = "../" * (path.count("/") + 1)
         doc = next((doc for doc in d.docs if doc.path == clean), None)
-        now = "now" in request.query_params
+        now = request.query_params.keys() & {"now", *MOCK_UP}
         if doc and not now and not clean.lower().endswith(tuple(files.MEDIA)):
             return RedirectResponse(f"{up}docs/{doc.id}", 307)
         real = files.open_to_readers(root, clean) if clean else None
@@ -95,8 +96,8 @@ class Reading:
             return _page(request, f"{clean}/", d.delivery, up, f"{d.repo} · Other files", "", shown)
         if real.suffix.lower() in files.MEDIA:
             return _media(request, real)
-        if "frame" in request.query_params:
-            return _framed(request, root, clean)
+        if request.query_params.keys() & MOCK_UP:
+            return _mock_up(request, root, clean, f"{PurePosixPath(clean).name} · {d.delivery}", up)
         shown = documents.show(self._renderer, root, clean, f"{up}files/", f"{up}files/")
         about = f"{d.repo} · {clean} · " + ("the file as it is now" if doc else "not a published document")
         return _page(request, PurePosixPath(clean).name, d.delivery, up, about, "", shown)
@@ -133,11 +134,14 @@ def _media(request: Request, real: Path) -> Response:
         raise HTTPException(404, f"{real.name} can't be read: {error.strerror}.") from error
 
 
-def _framed(request: Request, root: Path, path: str) -> Response:
+def _mock_up(request: Request, root: Path, path: str, title: str, up: str) -> Response:
+    """What goes in the frame, or a page with only the frame on it."""
     html = documents.frame(root, path)
     if html is None:
         raise HTTPException(404, f"{path} isn't a mock-up that can be shown.")
-    return answers.mock_up(request, html)
+    if "frame" in request.query_params:
+        return answers.mock_up(request, html)
+    return answers.document(request, title, f"{up}../../", f'<div class="alone">{documents.framed(path)}</div>', 200)
 
 
 def _versions(root: Path, doc: Doc, number: int, up: str) -> str:
