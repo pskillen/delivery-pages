@@ -171,10 +171,14 @@ def target(address: str, folder: str) -> tuple[str, str] | None:
 
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*?(^ {0,3}\1[`~]*[ \t]*$|\Z)", re.MULTILINE | re.DOTALL)
 CODE_SPAN = re.compile(r"(`+)(?!`)[^\n]*?(?<!`)\1(?!`)")
+QUOTED = re.compile(r"^(?: {0,3}>)+ ?", re.MULTILINE)
+ESCAPED = re.compile(r"""\\([!-/:-@\[-`{-~])""")
 MARKDOWN_PICTURE = re.compile(
-    r"!\[[^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)*\]\(\s*(?:<([^<>\n]*)>|([^\s()]+(?:\([^\s()]*\)[^\s()]*)*))"
+    r"!\[(?:\\.|[^\\\[\]])*(?:\[(?:\\.|[^\\\[\]])*\](?:\\.|[^\\\[\]])*)*\]"
+    r"\(\s*(?:<((?:\\.|[^\\<>\n])*)>|((?:\\.|[^\\\s()])+(?:\((?:\\.|[^\\\s()])*\)(?:\\.|[^\\\s()])*)*))",
+    re.DOTALL,
 )
-DEFINITION = re.compile(r"^ {0,3}\[[^\]\n]+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))", re.MULTILINE)
+DEFINITION = re.compile(r"^ {0,3}\[(?:\\.|[^\\\]])+\]:[ \t]*\n?[ \t]*(?:<((?:\\.|[^\\<>\n])*)>|(\S+))", re.MULTILINE)
 ATTRIBUTE = re.compile(r"""\b(?:src|href|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))""", re.IGNORECASE)
 TAG = re.compile(r"""<(?:img|script|link|source|audio|video|image)\b(?:"[^"]*"|'[^']*'|[^'">])*>""", re.IGNORECASE)
 CSS_URL = re.compile(r"""url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"'()]+))\s*\)""")
@@ -182,9 +186,9 @@ CSS_URL = re.compile(r"""url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"'()]+))\s*\)""")
 
 def _addresses(text: str, kind: str) -> Iterator[str]:
     if kind in MARKDOWN:
-        text = CODE_SPAN.sub("", FENCE.sub("", text))
+        text = CODE_SPAN.sub("", FENCE.sub("", QUOTED.sub("", text)))
         for found in (*MARKDOWN_PICTURE.finditer(text), *DEFINITION.finditer(text)):
-            yield found[1] or found[2] or ""
+            yield unescape(ESCAPED.sub(r"\1", found[1] or found[2] or ""))
     if kind in (*MARKDOWN, *HTML):
         for tag in TAG.finditer(text):
             for found in ATTRIBUTE.finditer(tag[0]):

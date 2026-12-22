@@ -1,7 +1,10 @@
 """Copies of published documents, and what may be read from a delivery's folder. Nothing here needs the page."""
 
 import os
+import re
 import subprocess
+from html import unescape
+from urllib.parse import unquote
 
 import pytest
 
@@ -167,6 +170,33 @@ def test_the_pictures_in_markdown():
 """
     names = ["a(1).png", "five.jpg", "one.png", "q.png", "six.svg", "three.png", "two two.png", "with space.png"]
     assert files.uses(text, "plans/a.md") == [f"plans/{name}" for name in names]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        r"![a](my\_shot.png)",
+        r"![a\]b](x.png)",
+        r"![a [b\] c] d](x.png)",
+        r"![a](x\(1.png) ![b](<y \> z.png>)",
+        "> A quote ![with a long\n> description](x.png) in it",
+        "> > ![a](\n> > x.png)",
+        "> ```\n> ![no](no.png)\n> ```\n> ![a](x.png)",
+        "- one\n\n  > ![a][b]\n\n[b]: x.png",
+        "![a][b]\n\n[b]:\n  x.png",
+        "![a][b\\]c]\n\n[b\\]c]: my\\_shot.png",
+        "![a](x&amp;y.png) ![b](x%26y.png)",
+        "![a](\\\\x.png)",
+        "![a\nb](x.png 'With\na title')",
+        "[![a](x.png)](y.md)",
+    ],
+)
+def test_the_pictures_that_are_shown_are_those_that_are_kept(text):
+    """Whatever the page makes of a text, the plain command must find the same without its parser."""
+    render = pytest.importorskip("delivery_pages.page.render", reason="needs `uv sync --extra page`")
+    html = render.markdown(text, "a.md", "", "pictures/")["html"]
+    shown = {unquote(unescape(address)) for address in re.findall(r'<img src="pictures/([^"]*)"', html)}
+    assert set(files.uses(text, "a.md")) == shown
 
 
 @pytest.mark.parametrize(
