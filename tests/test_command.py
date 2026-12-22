@@ -308,6 +308,11 @@ def test_a_document_must_be_one_file_inside_the_folder(record, delivery, repo, m
     assert "Give the full path" in delivery.refused("doc", "publish", "b.md", *rest)
 
 
+@pytest.mark.parametrize("name", ["delivery.yaml", ".delivery.yaml.lock"])
+def test_the_record_is_not_a_document(record, delivery, name):
+    assert "not a document" in delivery.refused("doc", "publish", name, "--step", "layout", "--kind", "note")
+
+
 def test_two_files_with_one_name_need_an_id(record, delivery):
     for folder in ("one", "two"):
         (record.parent / folder).mkdir()

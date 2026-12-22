@@ -126,6 +126,8 @@ def _document(given: str, folder: Path) -> tuple[Path, str]:
         raise Refused(f"{given} is outside the record's folder, {folder}. Copy it in first")
     if len(inside) > 1:
         raise Refused(f"{given} could be {inside[0]} or {inside[1]}. Give the full path")
+    if inside[0].parent == folder and inside[0].name.removeprefix(".").startswith(w.RECORD_NAME):
+        raise Refused(f"{given} is the record or one of its working files, not a document")
     return inside[0], str(PurePosixPath(inside[0].relative_to(folder)))
 
 
