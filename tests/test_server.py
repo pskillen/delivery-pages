@@ -121,7 +121,25 @@ def test_a_record_that_was_never_good_is_listed(client, garden):
     shown = data(client, "")
     assert shown["deliveries"] == []
     assert shown["unreadable"][0]["path"] == str(garden)
-    assert client.get(f"{GARDEN}/").status_code == 404
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "delivery: herb-garden\nrepo: 'allotment' # Ours\nphases: [",
+        "repo: allotment\n",
+        "phases: [",
+        "delivery: herb-garden\nrepo: allotment\ntitle: !!bool maybe\n",
+    ],
+)
+def test_the_address_of_a_broken_record_says_so(client, garden, text):
+    garden.write_text(text)
+    for rest in ("", "/", "/data.json", "/docs/plan"):
+        answer = client.get(f"{GARDEN}{rest}")
+        assert answer.status_code == 503
+        assert answer.text.startswith("The record of allotment/herb-garden is broken. What's wrong: ")
+    assert client.get("/allotment/pond/").status_code == 404
+    assert client.get("/orchard/herb-garden/").status_code == (404 if "repo:" in text else 503)
 
 
 def _pipe(path):

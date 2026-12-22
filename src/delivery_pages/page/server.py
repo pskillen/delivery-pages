@@ -61,12 +61,16 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
     def entries(repo: str, slug: str) -> list[Any]:
         if found := records.named(repo, slug):
             return found
+        if broken := records.broken(repo, slug):
+            wrong = "; ".join(broken.problems)
+            raise HTTPException(503, f"The record of {repo}/{slug} is broken. What's wrong: {wrong}.")
         raise HTTPException(404, f"There is no delivery called {repo}/{slug}.")
 
     @app.exception_handler(404)
+    @app.exception_handler(503)
     async def missing(request: Request, error: HTTPException) -> Response:
         text = error.detail if error.detail != "Not Found" else "There is nothing at this address."
-        return PlainTextResponse(f"{text}\n", status_code=404)
+        return PlainTextResponse(f"{text}\n", status_code=error.status_code)
 
     @app.get("/")
     def home() -> Response:

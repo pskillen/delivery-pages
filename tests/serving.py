@@ -32,9 +32,9 @@ def settings(root: Path, **more) -> Settings:
 
 
 @contextmanager
-def running(given: Settings) -> Iterator[int]:
-    """The port of a server that stops afterwards."""
-    server = uvicorn.Server(uvicorn.Config(create(given, Path.cwd()), port=0, log_level="warning"))
+def running(given: Settings, port: int = 0) -> Iterator[int]:
+    """The port of a server that stops afterwards. 0 means any free one."""
+    server = uvicorn.Server(uvicorn.Config(create(given, Path.cwd()), port=port, log_level="warning"))
     thread = threading.Thread(target=server.run)
     thread.start()
     try:

@@ -48,6 +48,8 @@ async function load() {
     const answer = await fetch("data.json", { cache: "no-cache" });
     if (answer.status === 404) {
       trouble = "This delivery's record has gone. This is how it last stood.";
+    } else if (answer.status === 503 && answer.headers.get("content-type")?.startsWith("text/plain")) {
+      trouble = `${(await answer.text()).trim()} This is how it last stood.`; // Said by this server, not a proxy.
     } else if (!answer.ok) {
       throw new Error(`The server answered ${answer.status}`);
     } else {

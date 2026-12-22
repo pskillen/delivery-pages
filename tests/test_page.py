@@ -262,6 +262,21 @@ def test_a_broken_record_keeps_the_last_good_page(garden, tab):
     tab.get_by_text("The record is broken").wait_for(state="detached")
 
 
+def test_a_record_broken_while_the_server_was_away(tmp_path, tab):
+    path = put(tmp_path, invented.garden())
+    with running(settings(tmp_path)) as port:
+        tab.goto(f"http://127.0.0.1:{port}/allotment/herb-garden/")
+        tab.get_by_text("Bed layout").first.wait_for()
+    path.write_text(path.read_text().replace("status: active", "status: digging"))
+    with running(settings(tmp_path), port):
+        tab.get_by_text("The record of allotment/herb-garden is broken").wait_for()
+        assert "This is how it last stood." in tab.locator(".note").inner_text()
+        assert tab.get_by_text("Bed layout").first.is_visible()
+        path.unlink()
+        tab.get_by_text("This delivery's record has gone").wait_for()
+    tab.said.clear()  # The browser logs each refused request.
+
+
 def test_gone_quiet(tmp_path, tab):
     put(tmp_path, invented.garden() | {"updated": "2020-04-02T15:20Z"})
     put(tmp_path, invented.garden() | {"delivery": "fresh", "updated": store.now()})

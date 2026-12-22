@@ -3,6 +3,7 @@
 import glob
 import logging
 import os
+import re
 import stat
 import threading
 import time
@@ -32,11 +33,29 @@ class Entry:
     delivery: Delivery | None  # The last good version. None if there has been none since the page started.
     updated: datetime = NEVER  # When that version changed, by its own account or the file's.
     problems: tuple[str, ...] = ()  # What is wrong with the file now.
+    claims: tuple[str | None, str] | None = None  # Without a good version: the repo and slug it seems to be for.
 
 
 def moment(text: str) -> datetime:
     """A time from a record. One without a zone is this machine's local time."""
     return datetime.fromisoformat(text).astimezone(UTC)
+
+
+def _claims(path: Path) -> tuple[str | None, str]:
+    """The address a broken record would have, as far as its text can tell. The folder's name stands in for a slug."""
+    text = ""
+    try:
+        if path.is_file():  # Not a pipe, which would never end.
+            with path.open("rb") as file:
+                text = file.read(LARGEST).decode("utf-8", "replace")
+    except OSError:
+        pass
+
+    def field(name: str) -> str | None:
+        found = re.search(rf"""^{name}:[ \t]*(['"]?)([A-Za-z0-9._-]+)\1[ \t]*(#.*)?\r?$""", text, re.MULTILINE)
+        return found[2] if found else None
+
+    return field("repo"), field("delivery") or path.parent.name
 
 
 def checked_pattern(pattern: str, base: Path) -> str:
@@ -73,21 +92,29 @@ class Records:
         found = [e for e in self.all() if e.delivery and (e.delivery.repo, e.delivery.delivery) == (repo, slug)]
         return sorted(found, key=lambda e: (e.updated, str(e.path)), reverse=True)
 
+    def broken(self, repo: str, slug: str) -> Entry | None:
+        """A record that seems to be for this address and has had no good version since the page started."""
+        fits = ((repo, slug), (None, slug))
+        return next((e for e in self.all() if not e.delivery and e.claims in fits), None)
+
     def _look(self) -> None:
         # `glob` reads only the folders a pattern names, and passes over hidden ones.
         # `realpath` takes links that lead round in a circle, which `Path.resolve` may not.
         paths = {Path(os.path.realpath(found)) for pattern in self.patterns for found in glob.glob(pattern)}
         self._entries = {path: self._read(path, self._entries.get(path)) for path in sorted(paths)}
+        for path, entry in self._entries.items():
+            if not entry.delivery and not entry.claims:
+                self._entries[path] = replace(entry, claims=_claims(path))
 
     def _read(self, path: Path, before: Entry | None) -> Entry:
         """Never fails: whatever is wrong with one record is told in its own entry, and the others don't notice."""
-        last = before or Entry(path, None, None)
+        last = replace(before, claims=None) if before else Entry(path, None, None)
         signature = None  # Without one, it is read again next time.
         try:
             found = path.stat()
             signature = (found.st_mtime_ns, found.st_size, found.st_ino)
-            if last.signature == signature:
-                return last
+            if before and before.signature == signature:
+                return before
             if not stat.S_ISREG(found.st_mode):  # Reading a pipe would wait for ever.
                 return replace(last, signature=signature, problems=("it isn't an ordinary file",))
             if found.st_size > LARGEST:

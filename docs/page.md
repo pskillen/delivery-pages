@@ -71,5 +71,6 @@ name of its own at your machine and read the page through your browser.
 - **A step owned by another delivery** shows how that delivery stands, if the page can find its record.
 - **Since you last looked** counts from the end of your last visit, on any device. A visit ends after half an hour away.
 - **Documents** show Markdown and plain text, simply. Pictures and links between files don't work yet.
-- **A broken record** keeps its last good version on show, with a warning that says what is wrong. The page remembers good versions
-  only while it is running.
+- **A broken record** keeps its last good version on show, with a warning that says what is wrong. The page remembers good
+  versions only while it is running. Home lists a record that has had none under "Can't be read", and its address says what is
+  wrong.
