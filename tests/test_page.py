@@ -297,6 +297,7 @@ def test_a_finished_phase_the_reader_opened_stays_as_it_was(tmp_path, tab, leave
             tab.goto(f"http://127.0.0.1:{port}/")
         store.update(path, lambda d: changes.step_add(d, "fill", "Fill them in", "p", "research"))
         if leaves:
+            tab.wait_for_timeout(1500)  # Until the server looks again, so that the first answer has the new step.
             tab.go_back()
         tab.locator(".node", has_text="Fill them in").wait_for()
         assert tab.locator(".node", has_text="Dig hole").count() == 4
