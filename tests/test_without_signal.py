@@ -19,6 +19,7 @@ sync_api = pytest.importorskip("playwright.sync_api", reason="needs `uv sync --g
 
 SAVED = "Saved on this phone, so it works without signal."
 STORED = "This page is stored on this phone, from "
+BRIEF = "No signal. Stored on this phone "
 NO_SIGNAL = "No signal, or the server can't be reached."
 PLACE = "/deliveries/allotment/path-lights/"
 HTML = {"Content-Type": "text/html"}
@@ -132,7 +133,7 @@ def answer_all(phone):
     phone.sees(STORED)
     phone.tap("Yes, start")
     phone.on("Do the lights come on?")
-    phone.sees(STORED)
+    phone.sees(BRIEF)
     phone.tap("All yes")
     phone.on("Does the gate stick?")
     phone.tap("No")
@@ -589,9 +590,10 @@ def test_yes_and_no_wait_again_when_the_stored_line_goes(phone):
     phone.open("#test/merge/q1")
     yes = phone.tab.get_by_role("button", name="Yes, go ahead")
     sync_api.expect(yes).to_be_enabled()
+    phone.sees(BRIEF)
     before = yes.bounding_box()
     phone.signal = "there"
-    phone.tab.get_by_text(STORED).wait_for(state="detached")
+    phone.tab.get_by_text(BRIEF).wait_for(state="detached")
     assert yes.is_disabled()
     assert yes.bounding_box()["y"] < before["y"]
     sync_api.expect(yes).to_be_enabled()

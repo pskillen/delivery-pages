@@ -54,7 +54,7 @@ export function refresh() {
   follow();
   const { name, kind, parts } = screen();
   const fresh = h("div", {}, parts);
-  const note = page.storedNote();
+  const note = page.storedNote(kind === "asking");
   if (note) fresh.querySelector(".top").after(note);
   noteSpots();
   root.className = `wrap ${kind ?? ""}`;

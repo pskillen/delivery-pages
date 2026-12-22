@@ -269,7 +269,13 @@ function quietFor(delivery) {
 
 const signIn = () => h("button", { type: "button", class: "btn", "data-key": "sign in", onclick: () => location.reload() }, "Sign in again");
 const showNotes = () => notes().map((note, n) => h("div", { class: "note" }, note, signedOut && n === 0 && [" ", signIn()]));
-const storedNote = () => storedAt && h("div", { class: "note", "data-key": "stored" }, notes()[0], signedOut && [" ", signIn()]);
+
+/** For the testing screens. `brief` is for where there is little room, unless the reader has to do something. */
+function storedNote(brief) {
+  if (!storedAt) return null;
+  if (brief && !signedOut) return h("p", { class: "just mut", "data-key": "stored" }, `No signal. Stored on this phone ${when(storedAt)}.`);
+  return h("div", { class: "note", "data-key": "stored" }, notes()[0], signedOut && [" ", signIn()]);
+}
 const themeButton = () => h("button", { type: "button", id: "theme", "data-key": "theme" }, "Light / dark");
 const card = (...children) => h("section", { class: "card" }, children);
 
