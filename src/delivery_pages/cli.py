@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from importlib.metadata import version
 from pathlib import Path, PurePosixPath
 
-from . import changes, find, show, store
+from . import changes, files, find, show, store, versions
 from . import words as w
 from .rules import ID
 from .settings import Settings
@@ -115,18 +115,41 @@ def _new(args: argparse.Namespace) -> str:
 
 def _publish(args: argparse.Namespace) -> str:
     record = _record(args)
-    file, path = _document(args.path, record.resolve().parent)
+    folder = record.resolve().parent
+    file, path = _document(args.path, folder)
     try:
-        content = file.read_bytes()
+        with files.opened(file) as opened:
+            content = opened.read()
+        parts = versions.parts(folder, path, content)
     except OSError as error:
-        raise Refused(f"can't read {file}: {error.strerror}") from error
-    heading = re.search(rb"^# +(.+?)[ #]*$", content, re.MULTILINE) if file.suffix == ".md" else None
+        raise Refused(f"can't read {error.filename or file}: {error.strerror}") from error
+    heading = re.search(rb"^# +(.+)", content, re.MULTILINE) if file.suffix == ".md" else None
     given = _given(args) | {
         "path": path,
         "content_hash": f"sha256:{hashlib.sha256(content).hexdigest()}",
-        "default_title": heading[1].decode("utf-8", "replace").strip() if heading else None,
+        "default_title": heading[1].rstrip(b" #").decode("utf-8", "replace").strip() if heading else None,
     }
-    return store.update(record, lambda data: changes.doc_publish(data, **given))
+
+    stood_at = 0
+    aside = None
+
+    def publish(data: store.Data) -> str:
+        nonlocal stood_at
+        doc = changes.doc_for(data, path, args.name)
+        stood_at = doc["version"] if doc else 0
+        same = not doc or versions.same_parts(folder, doc["id"], doc["version"], path, parts)
+        return changes.doc_publish(data, **given, same_parts=same)
+
+    def keep(data: store.Data) -> None:
+        nonlocal aside
+        doc = changes.doc_for(data, path, args.name)
+        # An unchanged document gets a copy too, if it was published before copies were kept.
+        if doc["version"] != stood_at or not versions.copy_of(folder, doc["id"], doc["version"]):
+            aside = versions.set_aside(folder, doc["id"]) if not stood_at else None
+            versions.keep(folder, doc, content, parts)
+
+    said = store.update(record, publish, keep) + parts.note()
+    return said + (f". The copies of an earlier document with this id are in {aside}" if aside else "")
 
 
 def _document(given: str, folder: Path) -> tuple[Path, str]:
@@ -141,7 +164,12 @@ def _document(given: str, folder: Path) -> tuple[Path, str]:
         raise Refused(f"{given} could be {inside[0]} or {inside[1]}. Give the full path")
     if inside[0].parent == folder and inside[0].name.removeprefix(".").startswith(w.RECORD_NAME):
         raise Refused(f"{given} is the record or one of its working files, not a document")
-    return inside[0], str(PurePosixPath(inside[0].relative_to(folder)))
+    if files.private(str(inside[0].relative_to(folder))):
+        raise Refused(f"{given} is hidden, or named like something secret, so it can't be a document. Rename it first")
+    path = str(PurePosixPath(inside[0].relative_to(folder)))
+    if files.in_code(folder, path, inside[0]):
+        raise Refused(f"{given} is in a clone or a folder of code, which the page never shows. Copy it out first")
+    return inside[0], path
 
 
 def _check(args: argparse.Namespace) -> str:

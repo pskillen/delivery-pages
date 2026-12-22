@@ -65,7 +65,9 @@ def _brief(step: Step) -> dict[str, Any]:
     return {"title": step.title, "stage": step.stage[0] if active else None}
 
 
-def delivery(entries: list[Entry], lookup: Lookup, looked: str | None, quiet_hours: float) -> dict[str, Any]:
+def delivery(
+    entries: list[Entry], lookup: Lookup, looked: str | None, quiet_hours: float, kept: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """The first of the records that claim one address, in full."""
     entry = entries[0]
     d = _with_externals(entry.delivery, lookup)
@@ -77,6 +79,7 @@ def delivery(entries: list[Entry], lookup: Lookup, looked: str | None, quiet_hou
         shown["stages"] = _in_order(step.stages) if step.stages else None
         shown["external_known"] = step.external in known
     for doc in data["docs"]:
+        doc["said"] = standing(doc["state"], doc["reader"])
         doc["kind"] = w.spoken(doc["kind"])
         del doc["path"], doc["hash"]
     return data | {
@@ -90,7 +93,16 @@ def delivery(entries: list[Entry], lookup: Lookup, looked: str | None, quiet_hou
         "quiet_hours": quiet_hours,
         "problems": entry.problems,
         "others": len(entries) - 1,
+        "archived": entry.archived,
+        "kept": kept,
     }
+
+
+def standing(state: str, reader: str | None) -> str:
+    """How far a document has got, as the owner reads it."""
+    if state == w.REVIEW:
+        return "waiting for you"
+    return "for agents" if state == w.DRAFT and reader == "agents" else state
 
 
 def _in_order(stages: dict[str, str]) -> list[tuple[str, str]]:

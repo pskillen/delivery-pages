@@ -1,6 +1,7 @@
 """The command from the outside: what it prints, what it writes and what it refuses."""
 
 import re
+import time
 from pathlib import Path
 
 import pytest
@@ -384,6 +385,28 @@ def test_publishing_counts_versions_by_content(record, delivery):
     assert store.read(record).docs[0].approved is None
     delivery.ok("doc", "remove", "bed-map")
     assert (folder / "Bed Map.md").exists()
+
+
+@pytest.mark.parametrize(
+    ("line", "title"),
+    [
+        ("# Bed map", "Bed map"),
+        ("#   Bed # map ## ", "Bed # map"),
+        ("# Bed map\r", "Bed map"),
+        ("# ##", "map"),
+        ("# Bed" + " #" * 50_000 + "x", None),
+    ],
+)
+def test_a_document_is_called_by_its_heading(record, delivery, line, title):
+    (record.parent / "map.md").write_bytes(f"Words\n{line}\n# Not this\n".encode())
+    start = time.process_time()
+    publish = ("doc", "publish", "map.md", "--step", "layout", "--kind", "plan")
+    if title:
+        delivery.ok(*publish)
+        assert store.read(record).docs[0].title == title
+    else:
+        assert "too long for a title" in delivery.refused(*publish)
+    assert time.process_time() - start < 2
 
 
 def test_a_document_must_be_one_file_inside_the_folder(record, delivery, repo, monkeypatch):

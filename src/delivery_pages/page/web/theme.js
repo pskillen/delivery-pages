@@ -8,7 +8,7 @@ try {
 } catch {} // No storage: the choice lasts until the page is closed.
 
 addEventListener("click", (event) => {
-  if (!event.target.closest?.("#theme")) return;
+  if (!event.target.closest?.("button#theme")) return;
   const now = root.dataset.theme ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
   root.dataset.theme = now === "dark" ? "light" : "dark";
   try {

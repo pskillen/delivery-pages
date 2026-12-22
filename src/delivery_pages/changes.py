@@ -403,18 +403,24 @@ def _close(data: Data, name: str, state: str, text: str | None) -> str:
 # --- Documents and updates ---------------------------------------------------------------------------------------
 
 
+def doc_for(data: Data, path: str, name: str | None) -> Data | None:
+    """The document that publishing `path` would change. It is recognised by its id, or else by its path."""
+    return next((d for d in data.get("docs", []) if (d["id"] == name if name else d["path"] == path)), None)
+
+
 def doc_publish(
     data: Data,
     path: str,
     content_hash: str,
     name: str | None = None,
     default_title: str | None = None,
+    same_parts: bool = True,
     **fields: str | None,
 ) -> str:
-    """`path` is relative to the record's folder. A document is recognised by its id, or else by its path."""
+    """`path` is from the record's folder. `same_parts` says whether its pictures are those of the last version."""
     _open(data)
     docs: Sequence[Data] = data.get("docs", [])
-    doc = next((d for d in docs if (d["id"] == name if name else d["path"] == path)), None)
+    doc = doc_for(data, path, name)
     if doc is None:
         if missing := [f"--{f}" for f in ("step", "kind") if not fields.get(f)]:
             raise Refused(f"{path} is new here, so add {' and '.join(missing)}")
@@ -441,7 +447,7 @@ def doc_publish(
         data.setdefault("docs", []).append(doc)
         return f"doc {name} published, version 1"
 
-    same = doc.get("hash") == content_hash
+    same = doc.get("hash") == content_hash and same_parts
     if not same:
         doc["version"] += 1
         doc["state"] = w.DRAFT
@@ -480,7 +486,7 @@ def _mark(doc: Data, state: str) -> None:
 def doc_remove(data: Data, name: str) -> str:
     _open(data)
     _remove(data, "docs", name)
-    return f"doc {name} removed from the record. The file is still there"
+    return f"doc {name} removed from the record. The file and the copies of its versions are still there"
 
 
 def log(data: Data, text: str) -> str:

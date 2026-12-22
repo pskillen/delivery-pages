@@ -15,6 +15,9 @@ uv tool install "delivery-pages[page] @ git+https://github.com/pskillen/delivery
 delivery serve
 ```
 
+When you upgrade the server, upgrade the `delivery` command that your agents use too. An older one works on the same records,
+but keeps no copies of the versions it publishes, and doesn't notice when only a picture in a document has changed.
+
 Then open <http://127.0.0.1:8642/>. Started like this, it shows the deliveries of the repo you are in. To show those of every repo,
 say where they are:
 
@@ -35,7 +38,9 @@ In `~/.config/delivery/config.toml`, or as variables, which win. Options given t
 | `port` | `DELIVERY_PORT` | `8642` | |
 | `allowed-hosts` | `DELIVERY_ALLOWED_HOSTS` | none | Names the page may be opened under, besides this machine's own. See below |
 | `quiet-hours` | `DELIVERY_QUIET_HOURS` | `2` | How long a step may be active with no change before the page says it has gone quiet |
-| `state` | `DELIVERY_STATE` | `~/.local/state/delivery` | Where it keeps the one thing it writes: when you last looked at each delivery |
+| `state` | `DELIVERY_STATE` | `~/.local/state/delivery` | Where it keeps all that it writes: when you last looked at each delivery, and copies of finished ones |
+| `archive-limit` | `DELIVERY_ARCHIVE_LIMIT` | `2000` | How many megabytes the copies of finished deliveries may take together |
+| `forwards` | `DELIVERY_FORWARDS` | none | Old addresses that lead to deliveries here. See below |
 
 ```toml
 records = ["~/code/*/tmp/*", "~/work/*/notes/*"]
@@ -60,6 +65,27 @@ location /deliveries/ {
 Put the public name in `allowed-hosts`. Requests under any other name are refused, because otherwise a website could point a
 name of its own at your machine and read the page through your browser.
 
+### Old addresses
+
+If your notes used to be served somewhere else, their old links can lead to the same files here. Say which old address belongs
+to which delivery, with the new address as a browser sees it, prefix included:
+
+```toml
+forwards = ["/notes/herb-garden=/deliveries/allotment/herb-garden"]
+```
+
+Then `/notes/herb-garden/plans/beds.md` leads to that file, as a published document if it is one, and `/notes/herb-garden/`
+and its `PROGRESS.md` lead to the delivery's page. If a delivery here has the same address, that comes first. In
+`DELIVERY_FORWARDS` a `:` separates one forward from the next, so one that leads to a full `https://` address can only stand
+in the settings file. The proxy must pass the old addresses on whole:
+
+```nginx
+location /notes/herb-garden/ {
+    proxy_pass http://127.0.0.1:8642;  # Without a slash at the end, so that the prefix stays.
+    proxy_set_header Host $host;
+}
+```
+
 ## What it shows
 
 - **Home** lists every delivery by repo: those that need you, those being worked on, and finished ones. A delivery's address is
@@ -70,7 +96,63 @@ name of its own at your machine and read the page through your browser.
 - **Tap a step** for its question, outcome, stages, agents, pull requests and documents.
 - **A step owned by another delivery** shows how that delivery stands, if the page can find its record.
 - **Since you last looked** counts from the end of your last visit, on any device. A visit ends after half an hour away.
-- **Documents** show Markdown and plain text, simply. Pictures and links between files don't work yet.
+- **A record over 256 KB**, about 2,000 updates, counts as broken, because reading junk of that size would hold up the page.
 - **A broken record** keeps its last good version on show, with a warning that says what is wrong. The page remembers good
   versions only while it is running. Home lists a record that has had none under "Can't be read", and its address says what is
   wrong.
+
+## Documents
+
+The page shows Markdown with tables, checklists, footnotes, coloured code, pictures, recordings and Mermaid diagrams, and
+plain text, YAML, JSON, CSV and logs as they are. Checklists are only for looking at. HTML inside Markdown works if it is
+harmless, such as `<details>`. Other tags go and leave their text, and scripts, styles, drop-down lists and `<svg>` go with
+all that is in them. Words in brackets, such as `<slug>` or `<base branch>`, stay as text. So does a tag that is only half
+there, such as a `<p>` that nothing closes, unless it has an attribute with a `=` or is a `<br>`, `<hr>` or `<wbr>`. Pictures
+from other sites become links, because the page loads nothing from anywhere else.
+
+- **Versions.** `delivery doc publish` keeps a copy of each version with its pictures, and the document links to them all. If
+  you approved an earlier one, it says so. The page shows the published version, and says when the file has changed since.
+- **Diagrams** too wide to read at the page's width scroll sideways, with a button to see the whole.
+- **Links between files** work, whether or not the other file was published.
+- **Other files**, on the Documents tab, lists the notes, pictures and mock-ups in the delivery's folder that nobody published.
+- **HTML mock-ups** run their scripts in a sealed frame, also when you open one on its own. A mock-up can't read the rest of
+  the site, such as other documents, or do anything there. **But its script can send out what the mock-up itself holds**, if
+  it is written to. The known ways out are closed as far as they can be, but a page's policy doesn't cover them all: WebRTC,
+  by which browsers call each other, is closed only in part, and `<link rel="prerender">` in Chrome and its relatives not at
+  all. So put no secret in a mock-up whose scripts you don't trust. Its pictures, styles and scripts are put into it as it is
+  sent, so those from other sites, and addresses that a script makes up, don't work. What it stores is forgotten when you
+  leave.
+- **Limits.** Text over 2 MB isn't shown, nor HTML over 32 MB with its parts. Laying out a document may take 10 seconds; one
+  that needs more is shown as plain text, with a note, and so is one that arrives while ten others over 50 KB are being laid
+  out. Smaller documents and other pages don't wait for those.
+
+**What is never served:** anything hidden, such as `.env`; data files called something like a secret, such as
+`credentials.json`, or in a folder called so, such as `secrets`; other kinds of file; clones, worktrees and folders of code,
+such as `src` and `node_modules`, even if someone published a file in one; and anything that a symbolic link leads to outside
+the delivery's folder. A hard link can't be told from an ordinary file, and a name is only a hint, so keep secrets out of the
+folder.
+
+## After a delivery is finished
+
+The server copies each finished delivery to `archive` in its `state` folder: the record, the versions of its documents,
+and the other files the page lists, up to 100 MB of those for each delivery, the smallest first. When the folder has gone, the
+page shows the copy at the same address.
+
+- **Before you delete the folder**, look at the top of the delivery's page. It says "Kept" when all that the page shows is in
+  the copy, usually within half a minute of finishing. Until then it says what isn't, or to leave the folder where it is, and
+  why.
+- **If the server was down** when the delivery was finished, it makes the copy when it next starts. If the folder went before
+  that, there is nothing to copy, and the delivery is lost from the page.
+- **Later changes** to the folder take back "Kept" at once and are added within half a minute. Files that go from it stay in
+  the copy. If the delivery is reopened and finished again, a whole new copy takes the old one's place.
+- **A name used again.** When another delivery gets the name of a finished one, the copy of the first moves to an address
+  that has the day it was finished in it, such as `allotment/herb-garden.2030-05-01/`, and home lists both. The page tells
+  the two apart by the dated updates, questions, steps and documents in their records. So the same happens to the old copy of
+  a delivery that was reopened, if its record has lost most of those or its folder has lost versions of documents.
+- **A first copy that was cut off**, by a full disk or a restart, is finished later. If it holds anything that the folder no
+  longer has, it may be of an earlier delivery, so it moves to `<slug>.earlier` in the archive, which the page doesn't show.
+- **A copy that can't be read** is left as it is, and the page says that its delivery can't be copied.
+- **Space.** All copies together may take 2,000 MB (`archive-limit`). When that is full, the page keeps what it has, copies
+  nothing more, and says so on the deliveries it couldn't copy. It never deletes a copy to make room. To do that yourself,
+  delete its folder, `archive/<repo>/<slug>`.
+- **Only finished deliveries** are copied. An unfinished one goes from the page with its folder.

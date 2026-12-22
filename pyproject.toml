@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Track work done by AI agents: one YAML record per delivery, changed by a command that refuses contradictions"
 readme = "README.md"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "src/delivery_pages/page/web/mermaid/LICENSES.txt"]
 requires-python = ">=3.11"
 dependencies = ["ruamel.yaml>=0.18.6"]
 classifiers = [
@@ -18,7 +18,15 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-page = ["fastapi>=0.115", "markdown-it-py>=3", "uvicorn>=0.30"]
+page = [
+  "fastapi>=0.115",
+  "linkify-it-py>=2",
+  "markdown-it-py>=3",
+  "mdit-py-plugins>=0.4",
+  "nh3>=0.3",
+  "pygments>=2.18",
+  "uvicorn>=0.30",
+]
 
 [project.scripts]
 delivery = "delivery_pages.cli:main"

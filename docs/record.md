@@ -82,7 +82,7 @@ read as local time.
 
 **Document:** **`id`**, **`step`**, **`kind`**, **`title`** (60), **`path`** (inside the record's folder), **`version`**,
 **`state`** (`draft`, `review`, `approved`, `read`), `for` (`owner` or `agents`), `approved` (the last approved version),
-`hash`, `published`. Kinds: `plan`, `design`, `brief`, `report`, `test-plan`, `mock-up`, `screenshots`, `decision-log`,
+`hash` (of the file, without its pictures), `published`. Kinds: `plan`, `design`, `brief`, `report`, `test-plan`, `mock-up`, `screenshots`, `decision-log`,
 `note`.
 
 **Update:** **`at`**, **`text`** (140). Newest last.
@@ -98,6 +98,7 @@ read as local time.
 | A step is `needs-you` exactly when it is an owner step with an open ask, and only owner steps have open asks | "Needs you" matches the diagram |
 | An owner step is never `active` | Active means an agent is working |
 | `after` names real steps. Neither steps nor whole phases wait on each other in a loop | The diagram can be drawn |
+| The page shows no record over 256 KB, which is about 2,000 updates | Reading junk of that size would hold it up |
 | Texts have a longest length | Detail goes in a note |
 | A hold can't make a step done, and a step that has passed its check can't be on hold | Only a passed check finishes a step |
 | A blocked step says what it waits on | |

@@ -49,8 +49,11 @@ def read(path: Path) -> Delivery:
     return Delivery.load(_checked(path, _read_text(path)))
 
 
-def update(path: Path, change: Change) -> str:
-    """Applies `change` to the record and returns the line it reports."""
+def update(path: Path, change: Change, before_writing: Callable[[Data], None] = lambda data: None) -> str:
+    """Applies `change` to the record and returns the line it reports.
+
+    `before_writing` is given the new data once it is known to be good. If it fails, the record stays as it was.
+    """
     path = path.resolve()  # Replace the file a link points to, not the link.
     with _writing(path):
         text = _read_text(path)
@@ -58,6 +61,7 @@ def update(path: Path, change: Change) -> str:
         before = copy.deepcopy(data)
         said = change(data)
         if data == before:
+            before_writing(data)
             return said
         data["updated"] = now()
         _refuse_problems(data)
@@ -68,6 +72,7 @@ def update(path: Path, change: Change) -> str:
                 f"{path} is laid out in a way this change can't be made in: {error}. Nothing was written. "
                 f"Give each field and comment a line of its own there, or make the change by hand"
             ) from error
+        before_writing(data)
         _swap(path, new, text)
     return said
 

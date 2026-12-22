@@ -1,6 +1,7 @@
 """Runs the page, and a proxy like the ones people put in front of it, inside the tests."""
 
 import http.client
+import socket
 import threading
 import time
 from collections.abc import Iterator
@@ -48,8 +49,50 @@ def running(given: Settings, port: int = 0) -> Iterator[int]:
 
 
 @contextmanager
-def proxied(port: int, prefix: str, public_name: str) -> Iterator[tuple[int, list[str]]]:
-    """Like nginx with `location /prefix/ { proxy_pass http://127.0.0.1:port/; }`. Yields its port and what it hears."""
+def canary(folder: Path) -> Iterator[tuple[int, list[str]]]:
+    """Someone outside, who hears whatever is sent to its port, by TCP or UDP. It also serves the files in `folder`."""
+    heard: list[str] = []
+
+    class Outside(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            file = folder / self.path.strip("/")
+            if not file.is_file():
+                heard.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(file.read_bytes() if file.is_file() else b"")
+
+        def log_message(self, *args) -> None:
+            pass
+
+    def listen() -> None:
+        while said := calls.recv(10_000):
+            heard.append(f"a call of {len(said)} bytes")
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Outside)
+    calls = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    calls.bind(("127.0.0.1", server.server_port))
+    threads = [threading.Thread(target=server.serve_forever), threading.Thread(target=listen)]
+    for thread in threads:
+        thread.start()
+    try:
+        yield server.server_port, heard
+    finally:
+        server.shutdown()
+        server.server_close()
+        calls.sendto(b"", calls.getsockname())
+        for thread in threads:
+            thread.join()
+        calls.close()
+
+
+@contextmanager
+def proxied(port: int, prefix: str, public_name: str, without: str = "") -> Iterator[tuple[int, list[str]]]:
+    """Like nginx with `location /prefix/ { proxy_pass http://127.0.0.1:port/; }`. Yields its port and what it hears.
+
+    It can pass requests on `without` one header.
+    """
     asked: list[str] = []
 
     class Proxy(BaseHTTPRequestHandler):
@@ -59,7 +102,7 @@ def proxied(port: int, prefix: str, public_name: str) -> Iterator[tuple[int, lis
                 self.send_error(404)
                 return
             backend = http.client.HTTPConnection("127.0.0.1", port)
-            headers = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "connection")}
+            headers = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "connection", without)}
             headers |= {"Host": public_name, "X-Forwarded-Proto": "https"}
             backend.request(self.command, self.path.removeprefix(prefix), headers=headers)
             answer = backend.getresponse()

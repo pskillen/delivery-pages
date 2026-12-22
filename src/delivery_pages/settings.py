@@ -22,6 +22,8 @@ class Settings:
     allowed_hosts: tuple[str, ...] = ()  # Names the page may be opened under, besides this machine's own.
     quiet_hours: float = 2.0
     state: str = "~/.local/state/delivery"
+    archive_limit: int = 2000  # Megabytes, for all copies of finished deliveries together.
+    forwards: tuple[str, ...] = ()  # Old addresses that lead to deliveries here: "/notes/pond=/deliveries/garden/pond".
 
     @classmethod
     def load(cls, env: Mapping[str, str]) -> "Settings":

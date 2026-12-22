@@ -108,14 +108,21 @@ Other options: `--recommend`, `--why`, and `--doc` for something to read first.
 ## Documents
 
 `delivery doc publish <file>` registers a file from the record's folder. The first time it needs `--step` and `--kind`.
-Publishing the same file later makes a new version if its content has changed, and does nothing if it hasn't. A new version
-starts as a `draft`, and the record remembers which version was approved.
+Publishing the same file later makes a new version if its content or one of its pictures has changed, and does nothing if
+neither has. A new version starts as a `draft`, and the record remembers which version was approved.
+
+Each version is copied, with the pictures it shows, to `.versions/<id>/<version>/` beside the record, so that the page can
+still show it later. Pictures that are missing, over 20 MB or outside the folder are left out, and the command says which.
+Hidden files, data files named like secrets, and files in clones or folders of code can't be published.
+
+It is the command that makes the copies, so upgrade it together with the page's server.
 
 The title comes from the first Markdown heading and the id from the file's name; `--title` and `--id` override them. To
 move a document, publish the new path with the old `--id`.
 
 `delivery doc mark <id> <state>` sets `draft`, `review`, `approved` or `read`. `delivery doc remove <id>` takes a document
-out of the record and leaves the file alone.
+out of the record and leaves the file and the copies alone. If another document gets the same id later, it starts at version
+1 and the old copies move to `.versions/<id>.1/`.
 
 ## Reading
 
@@ -153,7 +160,8 @@ Settings live in `~/.config/delivery/config.toml` (or under `XDG_CONFIG_HOME`), 
 
 Any number of agents can change one record at once: each change waits its turn, for up to 20 seconds. The command writes
 only in the record's own folder, where it leaves an empty `.delivery.yaml.lock`. A command killed half way can also leave a
-`.delivery.yaml.<letters>.tmp`, which the next change removes. Where the folder is in git, ignore `.delivery.yaml.*`.
+`.delivery.yaml.<letters>.tmp`, which the next change removes. Where the folder is in git, ignore
+`.delivery.yaml.*`, and `.versions/` unless you want the old versions there too.
 
 A sandboxed agent needs that folder to be writable. In Codex, a session started in a worktree can't write to the main
 checkout, so start it with `--add-dir <the record's folder>`. Such a session can change a record but not create one.

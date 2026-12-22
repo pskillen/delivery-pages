@@ -9,7 +9,6 @@ const capital = (text) => text[0].toUpperCase() + text.slice(1);
 export function docRow(delivery, doc) {
   const step = delivery.steps.find((s) => s.id === doc.step);
   const phase = delivery.phases.find((p) => p.id === step.phase);
-  const state = doc.state === "review" ? "waiting for you" : doc.state === "draft" && doc.reader === "agents" ? "for agents" : doc.state;
   const older = doc.approved && doc.approved !== doc.version;
   return h(
     "a",
@@ -17,7 +16,7 @@ export function docRow(delivery, doc) {
     h("span", { class: "t" }, doc.title),
     h("span", { class: "mut" }, `v${doc.version}`),
     h("span", { class: "mut" }, `${capital(doc.kind)} · ${phase.title}`),
-    h("span", { class: "mut" }, state),
+    h("span", { class: "mut" }, doc.said),
     older && h("span", { class: "mut wide" }, `You approved version ${doc.approved}; this is version ${doc.version}.`),
   );
 }

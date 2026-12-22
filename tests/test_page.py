@@ -1,14 +1,17 @@
 """The page in a real browser. `browser.js` measures what is drawn."""
 
+import base64
 import json
 import os
+import shutil
 from pathlib import Path
 
 import invented
 import pytest
-from serving import proxied, put, running, settings
+from serving import canary, proxied, put, running, settings
 
-from delivery_pages import changes, store
+from delivery_pages import changes, cli, store
+from delivery_pages.page import records
 
 pytestmark = pytest.mark.browser
 sync_api = pytest.importorskip("playwright.sync_api", reason="needs `uv sync --group browser`")
@@ -179,6 +182,8 @@ def test_the_main_screens(site, tab, width):
     assert tab.evaluate(MEASURE) == []
     tab.locator("main .doc").click()
     assert tab.locator(".md strong").inner_text() == "words"
+    assert "waiting for you" in tab.locator(".wrap > .mut").inner_text()
+    assert tab.get_by_role("heading", name="What to look at in the beds").count() == 1
     assert tab.evaluate(MEASURE) == []
 
     tab.go_back()
@@ -297,6 +302,7 @@ def test_a_finished_phase_the_reader_opened_stays_as_it_was(tmp_path, tab, leave
             tab.goto(f"http://127.0.0.1:{port}/")
         store.update(path, lambda d: changes.step_add(d, "fill", "Fill them in", "p", "research"))
         if leaves:
+            tab.wait_for_timeout(1500)  # Until the server looks again, so that the first answer has the new step.
             tab.go_back()
         tab.locator(".node", has_text="Fill them in").wait_for()
         assert tab.locator(".node", has_text="Dig hole").count() == 4
@@ -434,7 +440,7 @@ def test_every_box_can_be_read(site, tab, scheme):
     tab.wait_for_selector("#dia")
     opened_everything(tab)
     assert tab.locator("#dia small", has_text="Blocked:").count() > 1
-    assert tab.evaluate(CONTRAST) == []
+    assert tab.evaluate(CONTRAST, ["#dia", ".node"]) == []
 
 
 def test_the_dot_keeps_still_when_asked(garden, tab):
@@ -456,10 +462,354 @@ def test_text_from_a_record_is_never_markup(tmp_path, tab):
     data["phases"][1]["milestone"] = "<i>x</i>"
     data["updates"].append({"at": "2030-04-03T09:00Z", "text": nasty})
     data["docs"][0]["title"] = nasty
-    put(tmp_path, data)
+    write(put(tmp_path, data), "docs/plan.md", "Some words")
     with running(settings(tmp_path)) as port:
         base = f"http://127.0.0.1:{port}/allotment/herb-garden/"
         for address in (base, f"{base}#phases", f"{base}#documents", f"{base}docs/plan"):
+            tab.goto("about:blank")
             tab.goto(address)
             tab.get_by_text("<img src=x").first.wait_for()
             assert tab.locator("img, main b b").count() == 0
+
+
+# --- Documents -----------------------------------------------------------------------------------------------------
+
+PICTURE = base64.b64decode(  # One dot.
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+)
+AWKWARD = f"""# Everything at once
+
+A [link](other.md#there) and `{"long/" * 40}`.
+
+![A dot](shots/dot.png)
+
+## A wide table
+
+| {" | ".join(f"Column {n}" for n in range(12))} |
+|{"---|" * 12}
+| {" | ".join("Some words in a cell" for _ in range(12))} |
+
+- one
+  - two
+    - three
+      1. four
+      2. {"m" * 120}
+
+- [ ] to do
+- [x] done
+
+## Code
+
+```python
+print("{"x" * 200}")
+```
+
+## A diagram
+
+```mermaid
+flowchart LR
+  a["Dig<br/>the beds"] --> b[Plant] --> c[Water] --> d[Wait] --> e[Weed] --> f[Pick] --> g[Eat] --> h[Rest]
+```
+
+```mermaid
+not a diagram
+```
+
+## The end
+
+{"Words. " * 300}
+"""
+
+
+def until(tab, script, *given):
+    """Playwright's own way of waiting for a script needs `eval`, which the page doesn't allow."""
+    for _ in range(200):
+        if tab.evaluate(script, *given):
+            return
+        tab.wait_for_timeout(50)
+    raise AssertionError(f"never true: {script}")
+
+
+def write(path, name, content):
+    file = path.parent / name
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(content if isinstance(content, bytes) else content.encode())
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+@pytest.mark.parametrize("width", WIDTHS)
+def test_an_awkward_document(garden, tab, width, scheme):
+    path, address = garden
+    write(path, "docs/plan.md", AWKWARD)
+    write(path, "docs/shots/dot.png", PICTURE)
+    write(path, "docs/other.md", "# Other\n\n## There")
+    tab.emulate_media(color_scheme=scheme)
+    tab.set_viewport_size({"width": width, "height": 800})
+    tab.goto(f"{address}docs/plan")
+    diagram = tab.locator(".diagram img")
+    diagram.wait_for()
+    tab.get_by_text("This diagram can't be drawn").wait_for()
+    assert tab.locator("pre.mermaid").inner_text().strip() == "not a diagram"
+    assert tab.evaluate(MEASURE) == []
+    assert tab.evaluate(CONTRAST, [".md", ".md"]) == []
+    assert tab.evaluate("document.querySelector('.md img').naturalWidth") == 1
+    # Its text is written in 16px.
+    scale = diagram.evaluate("(e) => e.getBoundingClientRect().width / e.naturalWidth")
+    assert (0.74 if width < 900 else 0.59) < scale < 1.01
+    whole = tab.get_by_role("button", name="See the whole diagram")
+    assert whole.count() == (width < 900)
+    if whole.count():
+        whole.click()
+        assert tab.evaluate("[document.querySelector('.diagram')].every((e) => e.scrollWidth <= e.clientWidth)")
+        tab.get_by_role("button", name="Make it readable").click()
+    assert tab.locator(".toc").evaluate("(e) => e.open") == (width >= 900)
+    if width < 900:
+        tab.get_by_text("Contents").click()
+    tab.get_by_role("link", name="The end").click()
+    assert tab.get_by_role("heading", name="The end").bounding_box()["y"] < 400
+    tab.get_by_role("link", name="link").click()
+    tab.get_by_role("heading", name="There").wait_for()
+    assert tab.url.endswith("/files/docs/other.md#there")
+
+
+def test_whoever_comes_for_one_part_stays_there(garden, tab):
+    path, address = garden
+    write(path, "docs/shots/dot.png", PICTURE)
+    write(
+        path,
+        "docs/plan.md",
+        AWKWARD.replace("not a diagram", "flowchart TD\n" + "\n".join(f"a{n}-->a{n + 1}" for n in range(12))),
+    )
+    tab.goto(f"{address}docs/plan#the-end")
+    until(tab, "document.querySelectorAll('.diagram').length === 2")
+    tab.wait_for_timeout(100)
+    assert -5 < tab.get_by_role("heading", name="The end").bounding_box()["y"] < 60
+
+
+def test_a_diagram_follows_the_theme(garden, tab):
+    path, address = garden
+    write(path, "docs/shots/dot.png", PICTURE)
+    write(path, "docs/plan.md", AWKWARD)
+    tab.goto(f"{address}docs/plan")
+    tab.locator(".diagram img").wait_for()
+    before = tab.locator(".diagram img").get_attribute("src")
+    tab.get_by_role("button", name="Light / dark").click()
+    until(tab, "(before) => document.querySelector('.diagram img')?.getAttribute('src') !== before", before)
+
+
+def test_hostile_documents_run_nothing(garden, tab):
+    """In a real browser, through Markdown, a diagram, a picture and a mock-up."""
+    path, address = garden
+    script = "<script>top.document.title = 'harmed'; fetch('/harm')</script>"
+    picture = f"<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9' onload='alert(1)'>{script}</svg>"
+    write(path, "docs/bad.svg", picture)
+    text = f"""# Bad
+
+{script}<img src=x onerror="document.title = 'harmed'">
+
+<svg onload="document.title = 'harmed'"></svg> [x](javascript:document.title='harmed') ![x](bad.svg)
+
+```mermaid
+flowchart LR
+  a["<img src=x onerror=alert(1)>{script}"] --> b[Good]
+  click b href "javascript:alert(1)"
+  click a call alert()
+```
+"""
+    write(path, "docs/plan.md", text)
+    dialogs, asked = [], []
+    tab.on("dialog", lambda d: (dialogs.append(d.message), d.dismiss()))
+    tab.on("request", lambda r: asked.append(r.url))
+    tab.goto(f"{address}docs/plan")
+    tab.locator(".diagram img, .note").first.wait_for()
+    tab.wait_for_timeout(300)
+    assert tab.title() == "Garden plan · herb-garden"
+    tab.goto(f"{address}files/docs/bad.svg")
+    assert tab.title() != "harmed"
+    assert dialogs == []
+    assert not [url for url in asked if "harm" in url]
+    tab.said.clear()  # What was refused.
+
+
+def test_a_mock_up_works_but_reaches_nothing(garden, tab, monkeypatch):
+    monkeypatch.setattr(records, "LOOK_AGAIN_SECONDS", 0)
+    path, address = garden
+    page = """<!doctype html><title>Mock</title><link rel="stylesheet" href="look.css">
+      <h1>Before</h1><img src="dot.png">
+      <script>
+        const tries = {
+          parent: () => parent.document.title,
+          cookies: () => document.cookie,
+          storage: () => { localStorage.setItem("a", 1); if (localStorage.getItem("a") !== "1") throw Error("lost"); },
+          top: () => { if (top === window) throw Error("alone"); top.location = "/harm-top"; },
+          popup: () => { if (!open("/harm-popup")) throw Error("refused"); },
+          form: () => {
+            const form = Object.assign(document.createElement("form"), { action: "/harm-form" });
+            document.body.append(form);
+            form.submit();
+          },
+        };
+        const said = {};
+        for (const [name, attempt] of Object.entries(tries)) {
+          try { attempt(); said[name] = "worked"; } catch (error) { said[name] = "refused"; }
+        }
+        const load = (tag, src) => new Promise((resolve) => {
+          const [onload, onerror] = [() => resolve("worked"), () => resolve("refused")];
+          document.body.append(Object.assign(document.createElement(tag), { src, onload, onerror }));
+        });
+        Promise.all([
+          fetch("/data.json").then(() => "worked", () => "refused"),
+          load("img", "/icon.svg"),
+          load("script", "/theme.js"),
+        ]).then(([fetched, image, script]) => {
+          document.querySelector("h1").textContent = JSON.stringify({ ...said, fetched, image, script });
+        });
+      </script>"""
+    write(path, "docs/mock.html", page)
+    write(path, "docs/look.css", "h1 { color: rgb(1, 2, 3) }")
+    write(path, "docs/dot.png", PICTURE)
+    store.update(
+        path, lambda d: changes.doc_publish(d, "docs/mock.html", "sha256:" + "0" * 64, step="layout", kind="mock-up")
+    )
+    asked = []
+    tab.goto(address)
+    tab.on("request", lambda r: asked.append(r.url))
+    for show in (f"{address}docs/mock", f"{address}docs/mock?alone"):
+        tab.goto(show)
+        inner = tab.frame_locator("iframe.mock")
+        title = inner.get_by_role("heading", name="fetched")
+        title.wait_for()
+        said = json.loads(title.inner_text())
+        expected = dict.fromkeys(("cookies", "popup", "fetched", "image", "script"), "refused") | {"storage": "worked"}
+        assert expected.items() <= said.items()
+        assert (said["parent"], said["top"]) == ("refused", "refused")
+        assert title.evaluate("(e) => getComputedStyle(e).color") == "rgb(1, 2, 3)"
+        assert inner.locator("img").first.evaluate("(e) => e.naturalWidth") == 1
+        assert tab.url == show
+    assert not [url for url in asked if "harm-popup" in url or "harm-form" in url or "data.json" in url]
+    tab.said.clear()
+
+
+WAYS_OUT = {
+    "location": "<script>location.href = 'http://OUT/?' + document.title</script>",
+    "refresh": "<meta http-equiv=refresh content='0;url=http://OUT/'>",
+    "refresh before all else": "<!--><meta http-equiv=refresh content='0;url=http://OUT/'>--><!doctype html>",
+    "link": "<a id=go href='http://OUT/'>Go</a>",
+    "speculation": """<script type=speculationrules>
+      {"prefetch": [{"source": "list", "urls": ["http://OUT/"]}], "prerender": [{"source": "list", "urls": ["http://OUT/"]}]}
+      </script>""",
+    "call": """<script>
+      const call = new RTCPeerConnection(
+        { iceServers: [{ urls: "turn:OUT?transport=udp", username: "words", credential: "x" }] });
+      call.createDataChannel("a");
+      call.createOffer().then((offer) => call.setLocalDescription(offer));
+      </script>""",
+}
+
+
+@pytest.mark.parametrize("way", WAYS_OUT)
+def test_a_mock_up_has_no_way_out(tmp_path, tab, way):
+    """Whichever way its address is opened. The canary really hears each of them when nothing stops it."""
+    path = put(tmp_path, invented.garden())
+
+    def visit(address) -> None:
+        tab.goto(address, wait_until="commit")
+        tab.wait_for_timeout(300)
+        for frame in tab.frames:
+            if frame.locator("#go").count():
+                frame.locator("#go").click(no_wait_after=True)
+        tab.wait_for_timeout(300)
+
+    with (
+        canary(path.parent) as (outside, heard),
+        running(settings(tmp_path, allowed_hosts=("pages.example",))) as port,
+        proxied(port, "", "pages.example", without="sec-fetch-dest") as (old, _),
+    ):
+        write(path, "mock.html", WAYS_OUT[way].replace("OUT", f"127.0.0.1:{outside}") + "<title>Mock</title><p>Words")
+        visit(f"http://127.0.0.1:{outside}/mock.html")
+        for _ in range(100):
+            if heard:
+                break
+            tab.wait_for_timeout(50)
+        assert heard
+        tab.goto("about:blank")
+        tab.wait_for_timeout(100)
+        heard.clear()
+        for server in (port, old):  # An old browser doesn't say what it wants a page for.
+            for address in ("mock.html", "mock.html?alone", "mock.html?frame"):
+                visit(f"http://127.0.0.1:{server}/allotment/herb-garden/files/{address}")
+                assert tab.url.partition("?")[0].endswith("/files/mock.html")
+                assert tab.locator("iframe.mock").count() == 1, address
+                assert heard == [], address
+    tab.said.clear()
+
+
+def test_other_files_and_folders(garden, tab):
+    path, address = garden
+    write(path, "loose note.md", "# Loose")
+    write(path, "shots/one/dot.png", PICTURE)
+    tab.goto(f"{address}#documents")
+    tab.get_by_role("link", name="loose note.md").wait_for()
+    assert tab.evaluate(MEASURE) == []
+    tab.get_by_role("link", name="shots/ 1 file").click()
+    tab.get_by_role("link", name="one/ 1 file").click()
+    tab.get_by_role("link", name="Up").click()
+    tab.get_by_role("link", name="Up").click()
+    tab.get_by_role("link", name="loose note.md").click()
+    tab.get_by_role("heading", name="Loose").wait_for()
+
+
+def test_documents_behind_a_proxy(tmp_path, tab):
+    path = put(tmp_path, invented.garden())
+    write(path, "docs/plan.md", AWKWARD)
+    write(path, "docs/shots/dot.png", PICTURE)
+    write(path, "docs/other.md", "# Other\n\n[back](plan.md)\n\n![A dot](shots/dot.png)")
+    write(path, "docs/checks.html", "<h1>Mock</h1>")
+    cli.main(["doc", "publish", "docs/plan.md", "--record", str(path)])
+    with (
+        running(settings(tmp_path, allowed_hosts=("pages.example",))) as port,
+        proxied(port, "/deliveries", "pages.example") as (public, asked),
+    ):
+        base = f"http://127.0.0.1:{public}/deliveries/allotment/herb-garden/"
+        for start in ("docs/plan", "docs/plan/v2"):
+            tab.goto(f"{base}{start}")
+            tab.locator(".diagram img").wait_for()
+            assert tab.evaluate("document.querySelector('.md img').naturalWidth") == 1
+            tab.get_by_role("link", name="link").click()
+            tab.get_by_role("heading", name="Other").wait_for()
+            until(tab, "document.querySelector('.md img').naturalWidth === 1")
+            tab.get_by_role("link", name="back").click()
+            tab.get_by_role("heading", name="Everything at once").wait_for()
+            assert tab.url == f"{base}docs/plan"
+        tab.goto(f"{base}files/docs/")
+        tab.get_by_role("link", name="checks.html").click()
+        tab.frame_locator("iframe.mock").get_by_role("heading", name="Mock").wait_for()
+    assert [a for a in asked if not a.startswith("/deliveries/")] == []
+
+
+def test_a_finished_delivery_says_whether_its_folder_can_go(tmp_path, tab):
+    path = put(tmp_path, invented.settled() | {"finished": "2030-04-03T10:00Z"})
+    write(path, "docs/plan.md", AWKWARD)
+    write(path, "docs/shots/dot.png", PICTURE)
+    given = settings(tmp_path)
+    with running(given) as port:
+        tab.goto(f"http://127.0.0.1:{port}/allotment/herb-garden/")
+        kept = tmp_path / "state/archive/allotment/herb-garden/.kept.json"
+        for _ in range(200):
+            if kept.exists():
+                break
+            tab.wait_for_timeout(50)
+        tab.reload()
+        tab.get_by_text("Kept. This page and its documents stay when its folder goes.").wait_for()
+        write(path, "late.md", "# Late")
+        tab.wait_for_timeout(1100)
+        tab.reload()
+        tab.get_by_text("for now: the last changes haven't been copied yet.").wait_for()
+    shutil.rmtree(path.parent)
+    with running(given) as port:
+        tab.goto(f"http://127.0.0.1:{port}/allotment/herb-garden/")
+        tab.get_by_text("Its folder has gone. This is the copy that was kept.").wait_for()
+        assert tab.evaluate(MEASURE) == []
+        tab.goto(f"http://127.0.0.1:{port}/allotment/herb-garden/docs/plan")
+        tab.locator(".diagram img").wait_for()
+        assert tab.evaluate("document.querySelector('.md img').naturalWidth") == 1
