@@ -131,6 +131,7 @@ FIELDS: dict[str, dict[str, Check]] = {
         "stages": _stages,
         "rounds": _count,
         "status": _one_of(w.STATUSES),
+        "hold": _one_of(w.HOLDS),
         "blocked-by": _text,
         "external": _match(EXTERNAL, "other-repo/other-delivery"),
         "prs": _list_of(_match(URL, "https://github.com/example/garden/pull/12, the whole address")),
@@ -259,7 +260,8 @@ def status_comes_from_stages(data: Data) -> Iterator[str]:
         if step["kind"] == "build" and "status" in step:
             yield (
                 f"step {step['id']}: a build step's status is worked out from its stages, so it can't be set. "
-                f"Use `delivery stage {step['id']} ...`, and remove any `status` line written by hand"
+                f"Use `delivery stage {step['id']} ...`, or `delivery step hold {step['id']} ...` to block, park or "
+                f"drop it, and remove any `status` line written by hand"
             )
         elif step["kind"] != "build" and "status" not in step:
             yield f"step {step['id']}: `status` is missing. Use one of: {', '.join(w.STATUSES)}"
@@ -271,6 +273,14 @@ def stages_only_on_builds(data: Data) -> Iterator[str]:
             yield f"step {step['id']}: a build step needs `stages: {{plan: todo, build: todo, check: todo}}`"
         elif step["kind"] != "build" and ("stages" in step or "rounds" in step):
             yield f"step {step['id']}: only build steps have stages. Remove `stages` and `rounds`"
+
+
+def holds_are_for_unfinished_builds(data: Data) -> Iterator[str]:
+    for step in _items(data, "steps"):
+        if "hold" in step and step["kind"] != "build":
+            yield f"step {step['id']}: only build steps have a `hold`. Set the `status` to {step['hold']} instead"
+        elif "hold" in step and "stages" in step and step["stages"]["check"] == w.DONE:
+            yield f"step {step['id']}: it has passed its check, so it is done and can't be on hold. Remove `hold`"
 
 
 def stages_in_order(data: Data) -> Iterator[str]:
@@ -434,11 +444,12 @@ def texts_are_short(data: Data) -> Iterator[str]:
 
 def blocked_says_why(data: Data) -> Iterator[str]:
     for step in _items(data, "steps"):
-        blocked = step.get("status") == w.BLOCKED
+        blocked = w.BLOCKED in (step.get("status"), step.get("hold"))
+        command = "hold" if step["kind"] == "build" else "status"
         if blocked and "blocked-by" not in step:
             yield (
                 f"step {step['id']}: a blocked step must say what it waits on. "
-                f'Use `delivery step status {step["id"]} blocked --by "..."`'
+                f'Use `delivery step {command} {step["id"]} blocked --by "..."`'
             )
         elif not blocked and "blocked-by" in step:
             yield f"step {step['id']}: only a blocked step has `blocked-by`. Remove it"
@@ -474,10 +485,13 @@ def finished_means_settled(data: Data) -> Iterator[str]:
     if "finished" not in data:
         return
     for step in _items(data, "steps"):
-        done = step["stages"]["check"] == w.DONE if "stages" in step else step.get("status") in w.SETTLED
-        if not done:
+        if "stages" in step:
+            settled = step["stages"]["check"] == w.DONE or step.get("hold") == w.DROPPED
+        else:
+            settled = step.get("status") in w.SETTLED
+        if not settled:
             yield (
-                f"step {step['id']}: a finished delivery can't have unfinished steps. Finish, park, drop or remove "
+                f"step {step['id']}: a finished delivery can't have unfinished steps. Finish, drop or remove "
                 f"it before `delivery finish`, or use `delivery reopen`"
             )
 
@@ -487,6 +501,7 @@ RULES: tuple[Callable[[Data], Iterator[str]], ...] = (
     real_references,
     status_comes_from_stages,
     stages_only_on_builds,
+    holds_are_for_unfinished_builds,
     stages_in_order,
     finish_needs_a_check,
     a_pass_ends_the_failure,

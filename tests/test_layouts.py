@@ -104,7 +104,7 @@ def random_change(chance, record, number):
     new, who = f"n{number}", chance.choice("ab")
     after = chance.choice([None, [], [chance.choice([s.id for s in record.steps] or ["none"])]])
     stage, action = chance.choice(["plan", "build", "check", "fix"]), chance.choice(["start", "done", "pass", "fail"])
-    before = chance.choice([None, phase])
+    before, hold = chance.choice([None, phase]), chance.choice(["blocked", "parked", "dropped"])
     return chance.choice(
         [
             (lambda d: changes.log(d, "It's done: #1, [yes]"), ()),
@@ -116,6 +116,8 @@ def random_change(chance, record, number):
             (lambda d: changes.step_edit(d, step, outcome=chance.choice(["", "1", "a, b"])), ()),
             (lambda d: changes.step_status(d, step, "blocked", by="Rain"), ()),
             (lambda d: changes.step_status(d, step, "done", agent="A", session=who), ()),
+            (lambda d: changes.step_hold(d, step, hold, by="Rain" if hold == "blocked" else None), ()),
+            (lambda d: changes.step_resume(d, step), ()),
             (lambda d: changes.step_remove(d, step, everything=True), (step, f"after {step}")),
             (lambda d: changes.stage(d, step, stage, action, agent="A", session=who), ()),
             (lambda d: changes.stage(d, step, stage, action, agent="A", session=who), ()),

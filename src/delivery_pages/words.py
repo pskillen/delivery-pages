@@ -14,6 +14,7 @@ TODO, ACTIVE, NEEDS_YOU, BLOCKED, DONE, PARKED, DROPPED = STATUSES = (
     "parked",
     "dropped",
 )
+HOLDS = (BLOCKED, PARKED, DROPPED)  # What a build step can be, on top of its stages.
 SETTLED = (DONE, PARKED, DROPPED)
 
 STAGES = ("plan", "build", "check", "fix")

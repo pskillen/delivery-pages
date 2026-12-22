@@ -157,6 +157,82 @@ def test_blocked_needs_a_reason_and_forgets_it(record, delivery):
     assert (step(record, "dig").blocked_by, step(record, "dig").runs[0].did) == (None, ("research",))
 
 
+# --- Holds -------------------------------------------------------------------------------------------------------
+
+
+def test_a_hold_hides_the_stages_and_keeps_them(failed, delivery):
+    before = step(failed)
+    assert "must say what it waits on" in delivery.refused("step", "hold", "layout", "blocked")
+    for hold in ("parked", "blocked", "dropped"):
+        delivery.ok("step", "hold", "layout", hold, *(("--by", "Frozen ground") if hold == "blocked" else ()))
+        held = step(failed)
+        assert (held.status, held.stages, held.rounds, held.runs) == (hold, before.stages, 0, before.runs)
+        assert held.blocked_by == ("Frozen ground" if hold == "blocked" else None)
+    assert delivery.ok("step", "resume", "layout") == "step layout is off hold, and active"
+    assert (step(failed).status, step(failed).stages, step(failed).hold) == ("active", before.stages, None)
+    assert "isn't on hold" in delivery.refused("step", "resume", "layout")
+    delivery.ok("step", "hold", "layout", "blocked", "--by", "Frost")
+    delivery.ok("step", "resume", "layout")
+    assert step(failed).blocked_by is None
+
+
+@pytest.mark.parametrize("hold", ["parked", "dropped", "blocked"])
+def test_no_stage_moves_during_a_hold(built, delivery, hold):
+    delivery.ok("step", "hold", "layout", hold, *(("--by", "Frost") if hold == "blocked" else ()))
+    before = built.read_bytes()
+    for args in (("check", "start", *CHECKER), ("check", "pass", *CHECKER), ("fix", "start", *BUILDER)):
+        assert "`delivery step resume layout`" in delivery.refused("stage", "layout", *args)
+    assert built.read_bytes() == before
+
+
+def test_a_hold_cannot_finish_a_step_or_cover_a_finished_one(built, delivery):
+    with pytest.raises(SystemExit):
+        delivery.ok("step", "hold", "layout", "done")
+    delivery.ok("stage", "layout", "check", "pass", *CHECKER)
+    assert "can't be on hold" in delivery.refused("step", "hold", "layout", "parked")
+
+
+def test_only_a_dropped_step_lets_the_delivery_finish(built, delivery):
+    delivery.ok("step", "hold", "layout", "blocked", "--by", "Frost")
+    assert "unfinished steps" in delivery.refused("finish")
+    delivery.ok("step", "hold", "layout", "parked")
+    assert "unfinished steps" in delivery.refused("finish")
+    delivery.ok("step", "hold", "layout", "dropped")
+    delivery.ok("finish")
+
+
+@pytest.mark.parametrize("kind", ["build", "research"])
+def test_what_waits_on_a_held_step_comes_next_only_if_it_is_dropped(record, delivery, kind):
+    """The same for a build step on hold as for any other step with that status."""
+    delivery.ok("step", "add", "dig", "Dig", "--phase", "beds", "--kind", kind)
+    delivery.ok("step", "add", "sow", "Sow", "--phase", "beds", "--kind", "research", "--after", "dig")
+    set_to = "hold" if kind == "build" else "status"
+    delivery.ok("step", set_to, "dig", "parked")
+    assert "NEXT sow" not in delivery.ok("show")
+    delivery.ok("step", set_to, "dig", "blocked", "--by", "Frost")
+    assert "NEXT sow" in delivery.ok("show")
+    delivery.ok("step", set_to, "dig", "dropped")
+    assert "NEXT sow" in delivery.ok("show")
+
+
+def test_holds_are_for_builds(record, delivery):
+    delivery.ok("step", "add", "dig", "Dig", "--phase", "beds", "--kind", "research")
+    assert "`delivery step status dig parked`" in delivery.refused("step", "hold", "dig", "parked")
+    assert "`delivery step hold layout" in delivery.refused("step", "status", "layout", "parked")
+
+
+def test_a_hold_shows(built, delivery):
+    delivery.ok("step", "hold", "layout", "blocked", "--by", "Frozen ground")
+    assert "[blocked, blocked by Frozen ground, stopped at Check]" in delivery.ok("show")
+    assert "- 🔴 Bed layout (blocked by Frozen ground, stopped at Check)" in delivery.ok("show", "--markdown")
+    delivery.ok("step", "hold", "layout", "dropped")
+    said = delivery.ok("show", "--all")
+    assert "NOW" not in said
+    assert "phase beds: Raised beds [dropped" in said
+    assert "stages: plan done, build done, check todo" in said
+    assert "- ✖️ Bed layout (dropped, stopped at Check)" in delivery.ok("show", "--markdown")
+
+
 # --- Stages ------------------------------------------------------------------------------------------------------
 
 

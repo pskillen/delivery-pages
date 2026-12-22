@@ -238,6 +238,33 @@ def test_a_finished_delivery_has_only_settled_steps(garden, status):
     assert unfinished == (status not in ("done", "parked", "dropped"))
 
 
+@pytest.mark.parametrize("hold", w.HOLDS)
+def test_a_hold_goes_with_unfinished_stages(garden, hold):
+    layout = step(garden, "layout")
+    layout["hold"] = hold
+    if hold == "blocked":
+        assert "delivery step hold layout blocked --by" in only_problem(garden)
+        layout["blocked-by"] = "Frozen ground"
+    assert problems(garden) == []
+    layout["stages"]["check"] = "done"
+    assert "it is done and can't be on hold" in only_problem(garden)
+
+
+def test_a_hold_is_never_done_and_only_for_builds(garden):
+    step(garden, "layout")["hold"] = "done"
+    assert "Use one of: blocked, parked, dropped" in only_problem(garden)
+    del step(garden, "layout")["hold"]
+    step(garden, "survey")["hold"] = "parked"
+    assert "only build steps have a `hold`" in only_problem(garden)
+
+
+@pytest.mark.parametrize(("hold", "settled"), [("dropped", True), ("parked", False), ("blocked", False)])
+def test_only_a_dropped_build_is_settled(garden, hold, settled):
+    garden |= {"finished": "2030-05-01T10:00Z", "steps": garden["steps"][2:], "asks": []}
+    step(garden, "layout").update({"after": [], "hold": hold} | ({"blocked-by": "Frost"} if hold == "blocked" else {}))
+    assert any("can't have unfinished steps" in p for p in problems(garden)) != settled
+
+
 def test_a_passed_step_has_no_failure(garden):
     step(garden, "layout")["failure"] = "Shade"
     assert problems(garden) == []

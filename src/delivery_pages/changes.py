@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from . import words as w
-from .model import status_from_stages
+from .model import status_of
 from .store import Refused, now
 
 Data = dict[str, Any]
@@ -162,6 +162,30 @@ def step_status(
     return f"step {name} is {status}"
 
 
+def step_hold(data: Data, name: str, hold: str, by: str | None = None) -> str:
+    _open(data)
+    step = _find(data, "steps", name)
+    if "stages" not in step:
+        raise Refused(f"step {name} is a {step['kind']} step. Use `delivery step status {name} {hold}`")
+    step["hold"] = hold
+    if hold != w.BLOCKED:
+        step.pop("blocked-by", None)
+    _set(step, blocked_by=by)
+    _touch(step)
+    return f"step {name} is {hold}. Its stages are kept. `delivery step resume {name}` lifts the hold"
+
+
+def step_resume(data: Data, name: str) -> str:
+    _open(data)
+    step = _find(data, "steps", name)
+    if "hold" not in step:
+        raise Refused(f"step {name} isn't on hold")
+    del step["hold"]
+    step.pop("blocked-by", None)
+    _touch(step)
+    return f"step {name} is off hold, and {status_of(step)}"
+
+
 def pr_add(data: Data, name: str, url: str) -> str:
     _open(data)
     step = _find(data, "steps", name)
@@ -196,6 +220,8 @@ def stage(
     step = _find(data, "steps", name)
     if "stages" not in step:
         raise Refused(f"step {name} is a {step['kind']} step, without stages. Use `delivery step status {name} ...`")
+    if "hold" in step:
+        raise Refused(f"step {name} is {step['hold']}. Lift the hold first with `delivery step resume {name}`")
     if (which == "check") != (action in ("pass", "fail")) and action != "start":
         raise Refused(f"{which.title()} can't {action}. Check ends with pass or fail, the other stages with done")
     if action != "done" and not (agent and session):
@@ -215,7 +241,7 @@ def stage(
     _set(step, **{"failure" if action == "fail" else "outcome": outcome})
     _touch(step)
     said = {"start": "started", "done": "done", "pass": "passed", "fail": "failed"}[action]
-    return f"{name}: {which.title()} {said}. The step is {status_from_stages(step['stages'])}{note}"
+    return f"{name}: {which.title()} {said}. The step is {status_of(step)}{note}"
 
 
 def _refuse_early_check(step: Data) -> None:
@@ -340,11 +366,7 @@ def ask(
 
 def _only_phase(data: Data) -> str:
     phases = [p["id"] for p in data.get("phases", [])]
-    active = {
-        s["phase"]
-        for s in data.get("steps", [])
-        if (status_from_stages(s["stages"]) if "stages" in s else s["status"]) == w.ACTIVE
-    }
+    active = {s["phase"] for s in data.get("steps", []) if status_of(s) == w.ACTIVE}
     for choice in (list(active), phases):
         if len(choice) == 1:
             return choice[0]

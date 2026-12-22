@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from urllib.parse import quote
 
 from . import words as w
-from .model import Ask, Delivery, Doc, Step
+from .model import Ask, Delivery, Doc, Step, status_from_stages
 
 LABELS = {
     w.TODO: "To do",
@@ -29,17 +29,18 @@ RECENT_UPDATES = 10
 
 
 def _doing(step: Step) -> str:
-    """What is happening in a step: "Build active, Opus"."""
-    if step.status == w.BLOCKED:
-        return f"blocked by {step.blocked_by}"
-    if step.stage and step.status == w.ACTIVE:
+    """What is happening in a step, such as "Build active, Opus", or what stopped it."""
+    parts = [f"blocked by {step.blocked_by}"] if step.status == w.BLOCKED else []
+    if step.hold and step.stage and status_from_stages(step.stages) != w.TODO:
+        parts.append(f"stopped at {step.stage[0].title()}")
+    if step.status == w.ACTIVE and step.stage:
         name, state = step.stage
         round_ = f" round {step.rounds}" if name == "fix" else ""
         who = next((r.agent for r in reversed(step.runs) if name in r.did), None) if state == w.ACTIVE else None
-        return f"{name.title()}{round_} {'to do' if state == w.TODO else state}" + (f", {who}" if who else "")
-    if step.status == w.ACTIVE and step.runs:
-        return step.runs[-1].agent
-    return ""
+        parts += [f"{name.title()}{round_} {'to do' if state == w.TODO else state}", *([who] if who else [])]
+    elif step.status == w.ACTIVE and step.runs:
+        parts.append(step.runs[-1].agent)
+    return ", ".join(parts)
 
 
 # --- Text --------------------------------------------------------------------------------------------------------
@@ -176,7 +177,9 @@ def _markdown_ask(d: Delivery, ask: Ask, number: int) -> Iterator[str]:
 
 
 def _markdown_step(d: Delivery, step: Step) -> Iterator[str]:
-    notes = [_doing(step) or ("" if step.status == w.DONE else LABELS[step.status].lower())]
+    notes = [_doing(step)]
+    if step.status != w.DONE and (not notes[0] or step.status in (w.PARKED, w.DROPPED)):
+        notes.insert(0, LABELS[step.status].lower())
     if step.status == w.DONE and step.rounds:
         notes.append(f"{step.rounds} fix round{'s' if step.rounds > 1 else ''}")
     if step.external:

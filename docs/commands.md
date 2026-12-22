@@ -72,7 +72,21 @@ Only `build` steps have stages: Plan, Build, Check, and Fix when a check fails.
 - The session that checks must not have built or fixed the step. Use each agent's real session id, or a name of its own.
 - When another agent takes over an active stage, start that stage again with the new `--session`.
 - A finished step can be reopened with `fix start`.
-- A build step can't be blocked, parked or dropped. Make it wait on another step with `--after`, or remove it.
+
+### Putting a build step on hold
+
+| Command | Effect |
+|---|---|
+| `delivery step hold <step> blocked --by "<what it waits on>"` | Shows the step as blocked, with the reason |
+| `delivery step hold <step> parked` | Shows it as parked: not now, perhaps later |
+| `delivery step hold <step> dropped` | Shows it as dropped: not going to happen |
+| `delivery step resume <step>` | Lifts the hold. The step carries on from the stage it had reached |
+
+A hold never changes the stages. Until it is lifted, every `delivery stage` command on that step is refused, so nobody works
+on it by mistake. One hold can replace another. A step that has passed its check is done and can't be put on hold.
+
+A dropped step no longer holds up the steps that wait on it: they can come up as next. A blocked step's followers can too,
+since it is expected to carry on. A parked step holds them back. Steps without stages behave the same way.
 
 ## Other steps
 
@@ -118,7 +132,7 @@ out of the record and leaves the file alone.
   `--after` replaces the whole list.
 - `phase remove` needs an empty phase. `step remove` needs a step that nothing waits on; add `--all` if it has asks or
   documents, which are removed from the record with it.
-- `finish` needs every step to be done, parked or dropped. A finished record refuses changes until `delivery reopen`.
+- `finish` needs every build step to be done or dropped, and every other step to be done, parked or dropped. A finished record refuses changes until `delivery reopen`.
 - To undo a stage recorded by mistake, edit the file by hand and run `delivery check`.
 
 ## Settings

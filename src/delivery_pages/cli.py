@@ -37,6 +37,7 @@ stages run in the order plan, build, check, and fix if the check fails:
   check              start, then pass or fail (start may be left out)
 
 A build step's status comes from its stages. It is done when a check has passed.
+A step on hold refuses every stage until `delivery step resume <step>`.
 Starting Build also finishes Plan, unless the phase is planner-led and nobody has planned yet.
 Starting Fix sends Check back to todo, so every fix is checked.
 The session that checks can't be one that built or fixed. Use each agent's real session id, or a name of its own if
@@ -235,7 +236,9 @@ def _parser() -> argparse.ArgumentParser:
     top.add("check", "say whether the record is valid, and how to fix it if not").set_defaults(run=_check)
 
     _phase_arguments(_Commands(top.add("phase", "add, edit or remove a phase"), "phase commands"))
-    _step_arguments(_Commands(top.add("step", "add, edit or remove a step, or set its status"), "step commands"))
+    _step_arguments(
+        _Commands(top.add("step", "add, edit or remove a step, set its status, or put it on hold"), "step commands")
+    )
 
     p = top.change("stage", changes.stage, "record progress on a build step", epilog=STAGE_HELP)
     p.add_argument("name", metavar="step")
@@ -254,7 +257,7 @@ def _parser() -> argparse.ArgumentParser:
         p.add_argument("url", help="the whole address")
 
     top.change("log", changes.log, "add an update for people to read").add_argument("text")
-    top.change("finish", changes.finish, "mark the delivery finished, once every step is done, parked or dropped")
+    top.change("finish", changes.finish, "mark the delivery finished, once nothing is left to do")
     top.change("reopen", changes.reopen, "carry on with a finished delivery")
     return parser
 
@@ -296,6 +299,13 @@ def _step_arguments(step: _Commands) -> None:
     p.add_argument("--by", metavar="TEXT", help="what a blocked step waits on")
     p.add_argument("--outcome", help="what came of it, in a sentence")
     _add_run(p)
+
+    p = step.change("hold", changes.step_hold, "block, park or drop a build step. Its stages are kept")
+    p.add_argument("name", metavar="id")
+    p.add_argument("hold", choices=w.HOLDS, help=", ".join(w.HOLDS))
+    p.add_argument("--by", metavar="TEXT", help="what a blocked step waits on")
+    p = step.change("resume", changes.step_resume, "take a build step off hold")
+    p.add_argument("name", metavar="id")
 
     p = step.change("remove", changes.step_remove, "remove a step")
     p.add_argument("name", metavar="id")

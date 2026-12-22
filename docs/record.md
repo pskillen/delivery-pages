@@ -67,6 +67,7 @@ read as local time.
 | `after` | The steps it waits on |
 | `stages` | Build steps only, and required there. `build` and `check`, with `plan` unless there is nothing to plan, and `fix` once there has been one. Each is `todo`, `active` or `done`; `check` can also be `failed`; `fix` is never `todo` |
 | `rounds` | How many fix rounds there have been |
+| `hold` | Build steps only: `blocked`, `parked` or `dropped`. While it is there it is the step's status, and `stages` stay as they were |
 | `status` | Every other kind, and required there: `todo`, `active`, `needs-you`, `blocked`, `done`, `parked` or `dropped` |
 | `blocked-by` (100) | What a blocked step waits on |
 | `external` | `<repo>/<delivery>`, the owner of an external step |
@@ -90,7 +91,7 @@ read as local time.
 
 | Rule | Why |
 |---|---|
-| A build step's status comes from its stages: to do when none has begun, done when Check has passed, active in between | It can't disagree with them |
+| A build step's status comes from its stages: to do when none has begun, done when Check has passed, active in between. A `hold` covers that while it lasts | It can't disagree with them |
 | Build comes after Plan, and Check and Fix after Build. A stage that has begun has a run saying who did it | No step finishes without a passed check |
 | One session can't both check a step and build or fix it | The check is independent |
 | While Fix is active, Check is to do | Every fix is checked |
@@ -98,8 +99,9 @@ read as local time.
 | An owner step is never `active` | Active means an agent is working |
 | `after` names real steps. Neither steps nor whole phases wait on each other in a loop | The diagram can be drawn |
 | Texts have a longest length | Detail goes in a note |
+| A hold can't make a step done, and a step that has passed its check can't be on hold | Only a passed check finishes a step |
 | A blocked step says what it waits on | |
-| A finished delivery has no unfinished steps | |
+| In a finished delivery every build step is done or dropped, and every other step done, parked or dropped | |
 | Anchors, aliases and merges aren't allowed | One change would alter two places |
 
 ## Reading it from Python

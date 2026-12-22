@@ -43,6 +43,7 @@ class Step(_Item):
     rounds: int = 0
     runs: tuple[Run, ...] = ()
     prs: tuple[str, ...] = ()
+    hold: str | None = None
     blocked_by: str | None = None
     external: str | None = None
     outcome: str | None = None
@@ -51,7 +52,10 @@ class Step(_Item):
 
     @property
     def stage(self) -> tuple[str, str] | None:
-        """The stage under way, failed or up next, with its state. None without stages or when all are done."""
+        """The stage under way, failed or up next, with its state. None without stages or when all are done.
+
+        A step on hold keeps its stages, so this is where it stopped.
+        """
         stages = self.stages or {}
         return next(
             ((s, state) for wanted in (w.ACTIVE, w.FAILED, w.TODO) for s, state in stages.items() if state == wanted),
@@ -92,6 +96,13 @@ class Doc(_Item):
 class Update(_Item):
     at: str
     text: str
+
+
+def status_of(step: dict[str, Any]) -> str:
+    """A step's status from its data: typed, or for a build step its hold while there is one, else from its stages."""
+    if "stages" not in step:
+        return step["status"]
+    return step.get("hold") or status_from_stages(step["stages"])
 
 
 def status_from_stages(stages: dict[str, str]) -> str:
@@ -159,5 +170,4 @@ def _step(data: dict[str, Any]) -> Step:
     stages = data.get("stages")
     if stages:
         stages = {name: stages[name] for name in w.STAGES if name in stages}
-    status = status_from_stages(stages) if stages else data["status"]
-    return Step.of(data, status=status, stages=stages, runs=[Run.of(r) for r in data.get("runs", [])])
+    return Step.of(data, status=status_of(data), stages=stages, runs=[Run.of(r) for r in data.get("runs", [])])
