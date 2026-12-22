@@ -208,6 +208,5 @@ def _link(doc: Doc) -> str:
 
 
 def _markdown_doc(doc: Doc) -> str:
-    kind = doc.kind if doc.kind == "mock-up" else doc.kind.replace("-", " ")
     seen = f", version {doc.approved} was approved" if doc.approved and doc.approved != doc.version else ""
-    return f"- {_link(doc)}: {kind}, version {doc.version}, {doc.state}{seen}"
+    return f"- {_link(doc)}: {w.spoken(doc.kind)}, version {doc.version}, {doc.state}{seen}"

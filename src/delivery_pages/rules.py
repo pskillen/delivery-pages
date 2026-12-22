@@ -17,7 +17,7 @@ from . import words as w
 Data = dict[str, Any]
 
 ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
-REPO = re.compile(r"[A-Za-z0-9._-]+")
+REPO = re.compile(r"(?!\.+(/|$))[A-Za-z0-9._-]+")  # Not only dots, which in an address mean another folder.
 SESSION = re.compile(r"[A-Za-z0-9._:/-]+")
 EXTERNAL = re.compile(rf"{REPO.pattern}/{ID.pattern}")
 # Nothing that could end a Markdown link early and start another.

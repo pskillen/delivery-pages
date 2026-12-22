@@ -32,6 +32,14 @@ class Refused(Exception):
     """Nothing was written. The message says why and what to do."""
 
 
+class Broken(Refused):
+    """The file isn't a valid record. `problems` says why, for a reader other than the command."""
+
+    def __init__(self, message: str, problems: list[str]):
+        super().__init__(message)
+        self.problems = problems
+
+
 def now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%MZ")
 
@@ -80,7 +88,7 @@ def _read_text(path: Path) -> str:
     try:
         return path.read_bytes().decode("utf-8")
     except UnicodeDecodeError as error:
-        raise Refused(f"{path} isn't UTF-8 text. Save it as UTF-8") from error
+        raise Broken(f"{path} isn't UTF-8 text. Save it as UTF-8", ["it isn't UTF-8 text"]) from error
     except OSError as error:
         raise Refused(f"can't read {path}: {error.strerror}") from error
 
@@ -89,10 +97,10 @@ def _checked(path: Path, text: str) -> Data:
     try:
         data = yamltext.parse(text)
     except yamltext.Unreadable as error:
-        raise Refused(f"{path} can't be read as a record. {error}") from error
+        raise Broken(f"{path} can't be read as a record. {error}", [str(error)]) from error
     if wrong := problems(data):
         heading = f"{path} is already broken. Edit it by hand, then run `delivery check`:"
-        raise Refused("\n  - ".join([heading, *wrong]))
+        raise Broken("\n  - ".join([heading, *wrong]), wrong)
     return data
 
 

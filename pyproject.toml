@@ -17,14 +17,19 @@ classifiers = [
   "Programming Language :: Python :: 3",
 ]
 
+[project.optional-dependencies]
+page = ["fastapi>=0.115", "markdown-it-py>=3", "uvicorn>=0.30"]
+
 [project.scripts]
 delivery = "delivery_pages.cli:main"
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.14"]
+dev = ["httpx>=0.27", "pytest>=8", "ruff>=0.14"]
+browser = ["playwright>=1.57"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["browser: opens the page in a real browser"]
 
 [tool.ruff]
 line-length = 120
