@@ -115,6 +115,8 @@ Each version is copied, with the pictures it shows, to `.versions/<id>/<version>
 still show it later. Pictures that are missing, over 20 MB or outside the folder are left out, and the command says which.
 Hidden files, data files named like secrets, and files in clones or folders of code can't be published.
 
+It is the command that makes the copies, so upgrade it together with the page's server.
+
 The title comes from the first Markdown heading and the id from the file's name; `--title` and `--id` override them. To
 move a document, publish the new path with the old `--id`.
 

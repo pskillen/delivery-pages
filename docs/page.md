@@ -15,6 +15,9 @@ uv tool install "delivery-pages[page] @ git+https://github.com/pskillen/delivery
 delivery serve
 ```
 
+When you upgrade the server, upgrade the `delivery` command that your agents use too. An older one works on the same records,
+but keeps no copies of the versions it publishes, and doesn't notice when only a picture in a document has changed.
+
 Then open <http://127.0.0.1:8642/>. Started like this, it shows the deliveries of the repo you are in. To show those of every repo,
 say where they are:
 
@@ -93,6 +96,7 @@ location /notes/herb-garden/ {
 - **Tap a step** for its question, outcome, stages, agents, pull requests and documents.
 - **A step owned by another delivery** shows how that delivery stands, if the page can find its record.
 - **Since you last looked** counts from the end of your last visit, on any device. A visit ends after half an hour away.
+- **A record over 256 KB**, about 2,000 updates, counts as broken, because reading junk of that size would hold up the page.
 - **A broken record** keeps its last good version on show, with a warning that says what is wrong. The page remembers good
   versions only while it is running. Home lists a record that has had none under "Can't be read", and its address says what is
   wrong.
