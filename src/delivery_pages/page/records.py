@@ -17,7 +17,9 @@ from ..model import Delivery
 from ..words import RECORD_NAME
 
 LOOK_AGAIN_SECONDS = 1.0
-LARGEST = 1_000_000  # Bytes. Reading more would keep every other record waiting.
+LARGEST = 256_000  # Bytes: about 2,000 updates. Junk of this size takes seconds to read, and hundreds of megabytes.
+READ_ASIDE_FROM = 20_000  # Bytes. Records at least this long are read on a thread, so that nobody waits for junk.
+PATIENCE_SECONDS = 1.0  # How long an answer waits for such a record. After that it goes without.
 
 NEVER = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -39,6 +41,10 @@ class Entry:
 def moment(text: str) -> datetime:
     """A time from a record. One without a zone is this machine's local time."""
     return datetime.fromisoformat(text).astimezone(UTC)
+
+
+def _signature(found: os.stat_result) -> Signature:
+    return (found.st_mtime_ns, found.st_size, found.st_ino)
 
 
 def _claims(path: Path) -> tuple[str | None, str]:
@@ -79,13 +85,19 @@ class Records:
         self._lock = threading.Lock()
         self._entries: dict[Path, Entry] = {}
         self._looked = float("-inf")
+        self._aside: dict[Path, tuple[threading.Event, float]] = {}  # Being read on a thread, and since when.
+        self._one_aside = threading.Semaphore()
 
     def all(self) -> list[Entry]:
         with self._lock:
             if time.monotonic() - self._looked >= LOOK_AGAIN_SECONDS:
                 self._look()
                 self._looked = time.monotonic()
-            return list(self._entries.values())
+            aside = list(self._aside.values())
+        for finished, since in aside:
+            finished.wait(max(0.0, since + PATIENCE_SECONDS - time.monotonic()))
+        with self._lock:
+            return [self._entries[path] for path in sorted(self._entries)]
 
     def named(self, repo: str, slug: str) -> list[Entry]:
         """Every record that claims this address, the latest first."""
@@ -101,18 +113,44 @@ class Records:
         # `glob` reads only the folders a pattern names, and passes over hidden ones.
         # `realpath` takes links that lead round in a circle, which `Path.resolve` may not.
         paths = {Path(os.path.realpath(found)) for pattern in self.patterns for found in glob.glob(pattern)}
-        self._entries = {path: self._read(path, self._entries.get(path)) for path in sorted(paths)}
-        for path, entry in self._entries.items():
-            if not entry.delivery and not entry.claims:
-                self._entries[path] = replace(entry, claims=_claims(path))
+        self._entries = {path: entry for path, entry in self._entries.items() if path in paths}
+        for path in sorted(paths - self._aside.keys()):
+            before = self._entries.get(path)
+            if self._is_long(path, before):
+                finished = threading.Event()
+                self._aside[path] = (finished, time.monotonic())
+                threading.Thread(target=self._read_aside, args=(path, before, finished), daemon=True).start()
+            else:
+                self._entries[path] = self._read(path, before)
+
+    @staticmethod
+    def _is_long(path: Path, before: Entry | None) -> bool:
+        """Whether there is something to read that may take long."""
+        try:
+            found = path.stat()
+        except OSError:
+            return False
+        return READ_ASIDE_FROM <= found.st_size <= LARGEST and not (before and before.signature == _signature(found))
+
+    def _read_aside(self, path: Path, before: Entry | None, finished: threading.Event) -> None:
+        with self._one_aside:
+            entry = self._read(path, before)
+        with self._lock:
+            self._entries[path] = entry  # If the file has gone since, the next look drops it.
+            del self._aside[path]
+        finished.set()
 
     def _read(self, path: Path, before: Entry | None) -> Entry:
+        entry = self._read_record(path, before)
+        return entry if entry.delivery or entry.claims else replace(entry, claims=_claims(path))
+
+    def _read_record(self, path: Path, before: Entry | None) -> Entry:
         """Never fails: whatever is wrong with one record is told in its own entry, and the others don't notice."""
         last = replace(before, claims=None) if before else Entry(path, None, None)
         signature = None  # Without one, it is read again next time.
         try:
             found = path.stat()
-            signature = (found.st_mtime_ns, found.st_size, found.st_ino)
+            signature = _signature(found)
             if before and before.signature == signature:
                 return before
             if not stat.S_ISREG(found.st_mode):  # Reading a pipe would wait for ever.

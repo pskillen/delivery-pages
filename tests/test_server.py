@@ -6,6 +6,8 @@ import os
 import re
 import subprocess
 import sys
+import threading
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -185,6 +187,37 @@ def test_one_odd_record_never_touches_another(client, tmp_path, garden, harm, kn
         assert data(client, "/orchard/herb-garden")["problems"]
     else:
         assert [r["path"] for r in home["unreadable"]] == [str(odd)]
+
+
+def test_a_record_that_takes_long_to_read_holds_nobody_up(client, tmp_path, garden, monkeypatch):
+    monkeypatch.setattr(records, "PATIENCE_SECONDS", 0.2)
+    right, go_on = store.read, threading.Event()
+    monkeypatch.setattr(
+        store, "read", lambda path: go_on.wait(30) and right(path) if "junk" in str(path) else right(path)
+    )
+    junk = "a: [" + "1," * (records.LARGEST // 2 - 10) + "]\n"
+    for name in ("junk-a", "junk-b"):
+        put(tmp_path, invented.garden() | {"repo": name}).write_text(junk)
+    try:
+        start = time.monotonic()
+        for n in range(20):
+            store.update(garden, lambda d, n=n: changes.log(d, f"News {n}"))
+            assert data(client)["updates"][0]["text"] == f"News {n}"
+            assert len(data(client, "")["deliveries"]) == 1
+        assert time.monotonic() - start < 5
+    finally:
+        go_on.set()
+
+
+def test_a_long_record_shows_as_soon_as_it_is_read(client, garden, monkeypatch):
+    monkeypatch.setattr(records, "PATIENCE_SECONDS", 30)
+    long = "\n".join(f"# {n}: {'x' * 90}" for n in range(records.READ_ASIDE_FROM // 80))
+    garden.write_text(f"{garden.read_text()}{long}\n")
+    assert data(client)["title"] == "Plant a herb garden"
+    garden.write_text(garden.read_text().replace("title: Plant a herb garden", "title: Plant two"))
+    assert data(client)["title"] == "Plant two"
+    garden.write_text(garden.read_text().replace("title: Plant two", "title: [Plant"))
+    assert (data(client)["title"], len(data(client)["problems"])) == ("Plant two", 1)
 
 
 @pytest.mark.parametrize("part", ["store.read", "view._row", "view.delivery"])
