@@ -1,0 +1,168 @@
+"""What may be read from a delivery's folder, for the command that copies documents and the page that shows them."""
+
+import os
+import re
+from collections.abc import Iterable, Iterator
+from html import unescape
+from pathlib import Path, PurePosixPath
+from posixpath import normpath
+from urllib.parse import unquote
+
+from .words import RECORD_NAME
+
+MARKDOWN = (".md", ".markdown")
+PLAIN = (".txt", ".text", ".yaml", ".yml", ".json", ".toml", ".csv", ".tsv", ".log", ".diff", ".patch")
+HTML = (".html", ".htm")
+PICTURES = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".gif": "image/gif",
+    ".webp": "image/webp",
+    ".avif": "image/avif",
+    ".svg": "image/svg+xml",
+}
+SOUNDS = {
+    ".mp3": "audio/mpeg",
+    ".m4a": "audio/mp4",
+    ".ogg": "audio/ogg",
+    ".wav": "audio/wav",
+    ".mp4": "video/mp4",
+    ".webm": "video/webm",
+}
+MEDIA = PICTURES | SOUNDS
+# What a mock-up may be made of, besides pictures.
+PARTS = {".css": "text/css", ".js": "text/javascript", ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf"}
+SHOWN = (*MARKDOWN, *PLAIN, *HTML, *MEDIA)
+
+VERSIONS = ".versions"  # Beside the record: the copies of published documents.
+
+# Folders of code, by name. Those with a repo of their own are found by looking.
+CODE = re.compile(r"node_modules|vendor|src|.*-src|venv|site-packages|__pycache__")
+SECRET = re.compile(
+    r"(^|[^a-z])(env|secrets?|credentials?|passwords?|passwd|tokens?|api[-_]?keys?|private[-_]?keys?|id_[a-z0-9]+)([^a-z]|$)"
+)
+
+MOST_FILES = 20_000
+
+
+def private(path: str) -> bool:
+    """Whether a file's name alone says that it isn't for showing: hidden, or data called something like a secret."""
+    parts = PurePosixPath(path).parts
+    if any(part.startswith(".") for part in parts):
+        return True
+    name = parts[-1].lower() if parts else ""
+    return name.endswith(PLAIN) and bool(SECRET.search(name))
+
+
+def inside(root: Path, path: str) -> Path | None:
+    """The real file or folder at `path`. None if a link leads out of `root`, or to something hidden in it."""
+    if "\0" in path:
+        return None
+    top = os.path.realpath(root)
+    real = os.path.realpath(os.path.join(top, path))  # It takes links that lead round in a circle.
+    if real == top:
+        return Path(real)
+    return Path(real) if real.startswith(top + os.sep) and not private(os.path.relpath(real, top)) else None
+
+
+def is_checkout(folder: Path) -> bool:
+    """Whether `folder` is a clone or a worktree. Some tools leave an empty `.git` folder behind, which is neither."""
+    git = folder / ".git"
+    return git.is_file() or (git / "HEAD").exists() or any((folder / name).is_dir() for name in (".hg", ".svn", ".jj"))
+
+
+def _is_code(folder: Path) -> bool:
+    return bool(CODE.fullmatch(folder.name.lower())) or (folder / "pyvenv.cfg").exists() or is_checkout(folder)
+
+
+def open_to_readers(root: Path, path: str, kinds: Iterable[str] = SHOWN) -> Path | None:
+    """The folder at `path`, or a file of one of these kinds, if it may be shown though nobody published it."""
+    try:
+        real = None if private(path) else inside(root, path)
+        top = Path(os.path.realpath(root))
+        if real is None or is_checkout(top):
+            return None
+        # Both the way it was asked for and the way it really lies.
+        for end in (Path(normpath(top / path)), real):
+            folder = end if end.is_dir() else end.parent
+            while folder != top:
+                if not folder.is_relative_to(top) or _is_code(folder):
+                    return None
+                folder = folder.parent
+        return real if real.is_dir() or (real.is_file() and real.suffix.lower() in kinds) else None
+    except OSError:  # Such as a name that is too long.
+        return None
+
+
+def listing(root: Path) -> list[str]:
+    """Every file that `open_to_readers` lets through, except the record itself, without following links to folders."""
+    found: list[str] = []
+    top = os.path.realpath(root)
+    if is_checkout(Path(top)):
+        return found
+    for folder, folders, names in os.walk(top):
+        folders[:] = sorted(f for f in folders if not f.startswith(".") and not _is_code(Path(folder, f)))
+        for name in sorted(names):
+            path = os.path.relpath(os.path.join(folder, name), top)
+            if not name.lower().endswith(SHOWN) or private(path) or path == RECORD_NAME:
+                continue
+            full = os.path.join(folder, name)
+            if os.path.isfile(full) and (not os.path.islink(full) or open_to_readers(Path(top), path)):
+                found.append(path)
+        if len(found) >= MOST_FILES:
+            break
+    return found[:MOST_FILES]
+
+
+# --- Links ---------------------------------------------------------------------------------------------------------
+
+
+def target(address: str, folder: str) -> tuple[str, str] | None:
+    """Where a link in a file in `folder` leads: a path from the delivery's folder, and the `#part` of it.
+
+    None if it leads to another site or out of the folder.
+    """
+    address = address.strip()
+    if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:|[/\\#?]", address):
+        return None
+    path, hash, part = address.partition("#")
+    path = unquote(path.partition("?")[0])
+    if not path or "\0" in path or "\\" in path:
+        return None
+    path = normpath(f"{folder}/{path}" if folder else path)
+    return None if path == ".." or path.startswith(("../", "/")) else (path, hash + part)
+
+
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*?(^ {0,3}\1[`~]*[ \t]*$|\Z)", re.MULTILINE | re.DOTALL)
+CODE_SPAN = re.compile(r"(`+)(?!`)[^\n]*?(?<!`)\1(?!`)")
+MARKDOWN_PICTURE = re.compile(
+    r"!\[[^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)*\]\(\s*(?:<([^<>\n]*)>|([^\s()]+(?:\([^\s()]*\)[^\s()]*)*))"
+)
+DEFINITION = re.compile(r"^ {0,3}\[[^\]\n]+\]:[ \t]*(?:<([^<>\n]*)>|(\S+))", re.MULTILINE)
+ATTRIBUTE = re.compile(r"""\b(?:src|href|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))""", re.IGNORECASE)
+TAG = re.compile(r"""<(?:img|script|link|source|audio|video|image)\b(?:"[^"]*"|'[^']*'|[^'">])*>""", re.IGNORECASE)
+CSS_URL = re.compile(r"""url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"'()]+))\s*\)""")
+
+
+def _addresses(text: str, kind: str) -> Iterator[str]:
+    if kind in MARKDOWN:
+        text = CODE_SPAN.sub("", FENCE.sub("", text))
+        for found in (*MARKDOWN_PICTURE.finditer(text), *DEFINITION.finditer(text)):
+            yield found[1] or found[2] or ""
+    if kind in (*MARKDOWN, *HTML):
+        for tag in TAG.finditer(text):
+            for found in ATTRIBUTE.finditer(tag[0]):
+                yield unescape(found[1] or found[2] or found[3] or "")
+    if kind in (*HTML, ".css"):
+        for found in CSS_URL.finditer(text):
+            yield found[1] or found[2] or found[3] or ""
+
+
+def uses(text: str, path: str) -> list[str]:
+    """The pictures and other parts that the document at `path` shows, as paths from the delivery's folder."""
+    kind = PurePosixPath(path).suffix.lower()
+    wanted = MEDIA if kind in MARKDOWN else MEDIA | PARTS
+    folder = str(PurePosixPath(path).parent)
+    found = (target(address, "" if folder == "." else folder) for address in _addresses(text, kind))
+    return sorted({t[0] for t in found if t and t[0].lower().endswith(tuple(wanted))})
