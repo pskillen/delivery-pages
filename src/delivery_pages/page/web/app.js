@@ -305,7 +305,9 @@ function needsYou(asks) {
 
 function updates(d) {
   if (!d.updates.length) return card(h("h2", {}, "Since you last looked"), h("p", { class: "mut" }, "No updates yet."));
-  const fresh = d.looked ? d.updates.filter((u) => new Date(u.at) > new Date(d.looked)).length : d.updates.length;
+  // Updates are stamped to the minute, so one from the minute of the last look may have come after it.
+  const minute = (at) => Math.floor(new Date(at) / 60_000);
+  const fresh = d.looked ? d.updates.filter((u) => minute(u.at) >= minute(d.looked)).length : d.updates.length;
   const few = Math.min(fresh, SHOWN_UPDATES);
   const shown = reader.updates ? d.updates : d.updates.slice(0, few);
   const more = d.updates.length - few;

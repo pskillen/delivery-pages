@@ -322,6 +322,19 @@ def test_since_you_last_looked(garden, tab):
     assert "allotment/herb-garden" in json.loads(state.read_text())
 
 
+@pytest.mark.parametrize(("looked", "new"), [("15:20:05", True), ("15:21:00", False)])
+def test_an_update_in_the_minute_you_looked_is_new(tmp_path, tab, looked, new):
+    put(tmp_path, invented.garden() | {"updates": [{"at": "2020-04-02T15:20Z", "text": "Digging has begun."}]})
+    (tmp_path / "state").mkdir()
+    times = {"before": None, "now": f"2020-04-02T{looked}+00:00"}
+    (tmp_path / "state/looked.json").write_text(json.dumps({"allotment/herb-garden": times}))
+    with running(settings(tmp_path)) as port:
+        tab.goto(f"http://127.0.0.1:{port}/allotment/herb-garden/")
+        tab.get_by_role("heading", name="Since you last looked").wait_for()
+        assert tab.get_by_text("Digging has begun.").count() == new
+        assert tab.get_by_text("Nothing new since").count() == (not new)
+
+
 def test_behind_a_proxy_that_strips_a_prefix(tmp_path, tab):
     path = put(tmp_path, invented.garden())
     with (
