@@ -5,7 +5,7 @@ import { pill, STAGE } from "./diagram.js";
 
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
 
-/** A document in a list. `root` leads from this page to the delivery's own address. */
+/** A document in a list. */
 export function docRow(delivery, doc) {
   const step = delivery.steps.find((s) => s.id === doc.step);
   const phase = delivery.phases.find((p) => p.id === step.phase);

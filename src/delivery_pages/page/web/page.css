@@ -30,9 +30,10 @@ button { font: inherit; color: inherit; background: none; border: 0; cursor: poi
 .wrap { max-width: 1240px; margin: 0 auto; padding: 12px 16px 60px; }
 .top { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 44px; }
 .top :is(a, button) { display: flex; align-items: center; min-height: 44px; padding: 0 4px; color: var(--link); text-decoration: none; }
-.top :is(button) { flex: none; }
+.top button { flex: none; }
 h1 { font-size: 24px; line-height: 1.2; margin: 2px 0 4px; }
 .top h1 { font-size: 22px; margin: 0; }
+.top:has(h1) { margin-bottom: 8px; }
 h2 { font-size: 17px; margin: 0 0 8px; }
 .repo { font-weight: 700; color: var(--mut); }
 .repo b { color: var(--ink); }
@@ -88,11 +89,11 @@ nav a[aria-current] { color: var(--ink); border-color: var(--link); font-weight:
 .node small { font-size: 15px; opacity: 0.88; }
 .node .title { max-width: 100%; }
 .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 3px; }
-.sg { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin-top: 7px; }
-.stage { line-height: 21px; padding: 0 7px; border-radius: 11px; border: 1px solid #1d140066; color: #1d1400cc; background: none; white-space: nowrap; }
+.sg { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; margin-top: 7px; }
+.stage { line-height: 21px; padding: 0 5px; border-radius: 11px; border: 1px solid #1d140066; color: #1d1400cc; background: none; white-space: nowrap; }
 .stage.done { border-color: transparent; background: #ffffff70; color: #1d1400; }
 .stage.active { border-color: #fff; background: #fff; color: #1d1400; font-weight: 650; }
-.stage.active::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #d97a00; margin-right: 5px; animation: pulse 1.6s ease-in-out infinite; }
+.stage.active::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #d97a00; margin-right: 4px; animation: pulse 1.6s ease-in-out infinite; }
 .stage.failed { border-color: #a31515; background: #fff; color: #a31515; font-weight: 650; }
 @keyframes pulse { 50% { opacity: 0.3; } }
 @media (prefers-reduced-motion: reduce) { .stage.active::before { animation: none; } }

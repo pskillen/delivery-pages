@@ -187,6 +187,17 @@ def test_the_main_screens(site, tab, width):
     assert tab.evaluate(MEASURE) == []
 
 
+def test_a_test_plan_shows_in_the_phase_whose_ask_needs_it(tmp_path, tab):
+    data = invented.garden()
+    data["asks"][0]["doc"] = "checks"
+    next(d for d in data["docs"] if d["id"] == "checks")["step"] = "butts"
+    put(tmp_path, data)
+    with running(settings(tmp_path)) as port:
+        tab.goto(f"http://127.0.0.1:{port}/allotment/herb-garden/#phases")
+        tab.locator(".pr", has_text="Raised beds").get_by_role("link", name="What to look at").wait_for()
+        assert tab.get_by_role("link", name="What to look at").count() == 2
+
+
 def test_everything_by_keyboard(site, tab):
     tab.goto(f"{site}allotment/herb-garden/")
     tab.get_by_role("button", name="Design").focus()

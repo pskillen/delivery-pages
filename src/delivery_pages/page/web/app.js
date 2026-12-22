@@ -346,8 +346,11 @@ function phasesView(d) {
   );
 }
 
+/** The phase's own test plans, and any that its asks point to. */
 function testPlans(d, steps) {
-  const plans = d.docs.filter((doc) => doc.kind === "test plan" && steps.some((s) => s.id === doc.step));
+  const ids = steps.map((s) => s.id);
+  const asked = d.asks.filter((a) => ids.includes(a.step)).map((a) => a.doc);
+  const plans = d.docs.filter((doc) => doc.kind === "test plan" && (ids.includes(doc.step) || asked.includes(doc.id)));
   return h(
     "div",
     { class: "slot" },
