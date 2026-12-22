@@ -1,0 +1,8 @@
+tmp/
+.claude/worktrees/
+.venv/
+__pycache__/
+*.egg-info/
+dist/
+.pytest_cache/
+.ruff_cache/
