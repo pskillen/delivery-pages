@@ -16,6 +16,7 @@ sync_api = pytest.importorskip("playwright.sync_api", reason="needs `uv sync --g
 WIDTHS = (360, 390, 768, 1280)
 MEASURE = (Path(__file__).parent / "browser.js").read_text()
 LAYOUT_RULES = (Path(__file__).parent / "layout.js").read_text()
+CONTRAST = (Path(__file__).parent / "contrast.js").read_text()
 RANDOM = int(os.environ.get("RANDOM_RECORDS", "24"))
 
 
@@ -68,7 +69,7 @@ def slugs():
     return [make()["delivery"] for make in invented.ALL] + [f"random-{seed}" for seed in range(RANDOM)]
 
 
-def opened_everything(tab, slug: str) -> None:
+def opened_everything(tab) -> None:
     """As if the reader had opened every phase and every fold."""
     tab.evaluate(
         """async () => {
@@ -87,7 +88,7 @@ def test_nothing_overlaps_crosses_or_scrolls_sideways(site, tab, slug):
     tab.wait_for_selector(".dia-c")
     for state in ("as it opens", "all open"):
         if state == "all open":
-            opened_everything(tab, slug)
+            opened_everything(tab)
         for width in WIDTHS:
             tab.set_viewport_size({"width": width, "height": 800})
             tab.wait_for_timeout(60)
@@ -424,6 +425,16 @@ def test_the_theme_follows_the_device_until_it_is_chosen(site, tab, scheme):
     assert second != first
     tab.reload()
     assert tab.evaluate(background) == second
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_every_box_can_be_read(site, tab, scheme):
+    tab.emulate_media(color_scheme=scheme)
+    tab.goto(f"{site}allotment/every-status/")
+    tab.wait_for_selector("#dia")
+    opened_everything(tab)
+    assert tab.locator("#dia small", has_text="Blocked:").count() > 1
+    assert tab.evaluate(CONTRAST) == []
 
 
 def test_the_dot_keeps_still_when_asked(garden, tab):

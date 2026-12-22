@@ -88,6 +88,7 @@ nav a[aria-current] { color: var(--ink); border-color: var(--link); font-weight:
 .row .node { flex: 0 1 230px; min-width: 0; }
 .step-row > .node, .cell > .node { margin: 0 auto; width: min(100%, 330px); }
 .node small { font-size: 15px; opacity: 0.88; }
+.node.blocked small { opacity: 1; } /* Any fainter on this red is hard to read in the dark. */
 .node .title { max-width: 100%; }
 .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 3px; }
 .sg { display: flex; flex-wrap: wrap; justify-content: center; gap: 3px; margin-top: 7px; }
