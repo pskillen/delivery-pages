@@ -1,87 +1,171 @@
-"""Shows one of a delivery's documents: simply rendered Markdown, or plain text."""
+"""Shows files from a delivery's folder: Markdown, plain text, pictures and mock-ups."""
 
 import hashlib
+import json
 import logging
 import os
-import re
+import subprocess
+import sys
+import threading
+from collections import OrderedDict
+from contextlib import suppress
+from dataclasses import dataclass, field
 from html import escape
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from typing import Any
+from urllib.parse import quote
 
-from markdown_it import MarkdownIt
-
-from ..model import Doc
+from .. import files
+from . import sealed
 
 log = logging.getLogger(__name__)
 
-LARGEST = 2_000_000  # Bytes.
-MARKDOWN = (".md", ".markdown")
-PLAIN = (".txt", ".text", ".yaml", ".yml", ".json", ".toml", ".csv", ".tsv", ".log", ".diff", ".patch")
+LARGEST = 2_000_000  # Bytes of text.
+LARGEST_PAGE = 12_000_000  # Characters of HTML.
+SECONDS = 10.0  # How long one text may take.
+AT_ONCE = 3
+REMEMBERED = 40_000_000  # Characters of HTML.
 
 
-def _renderer() -> MarkdownIt:
-    # Without `html`, tags in the text are shown as text, so everything in the output was written by the renderer.
-    md = MarkdownIt("commonmark", {"html": False}).enable(["table", "strikethrough"])
-
-    def link_open(self, tokens, i, options, env):
-        """Only links to other sites work so far. Others are left as text rather than as links that go nowhere."""
-        address = tokens[i].attrGet("href") or ""
-        works = re.match(r"(https?://|mailto:)", address, re.IGNORECASE)
-        env.setdefault("open", []).append(bool(works))
-        return f'<a href="{escape(address)}" rel="noopener noreferrer">' if works else ""
-
-    def link_close(self, tokens, i, options, env):
-        return "</a>" if env["open"].pop() else ""
-
-    def image(self, tokens, i, options, env):
-        return f'<span class="mut">[Picture: {escape(tokens[i].content or "no description")}]</span>'
-
-    def cell_open(self, tokens, i, options, env):
-        """With a class for its alignment, because the page allows no inline styles."""
-        side = re.search(r"right|center", str(tokens[i].attrGet("style") or ""))
-        return f"<{tokens[i].tag}" + (f' class="{side[0]}"' if side else "") + ">"
-
-    md.add_render_rule("link_open", link_open)
-    md.add_render_rule("link_close", link_close)
-    md.add_render_rule("image", image)
-    md.add_render_rule("th_open", cell_open)
-    md.add_render_rule("td_open", cell_open)
-    md.add_render_rule("table_open", lambda *_: '<div class="tw" tabindex="0"><table>')
-    md.add_render_rule("table_close", lambda *_: "</table></div>")
-    return md
+@dataclass(frozen=True)
+class Shown:
+    html: str
+    titled: bool = False  # Whether it starts with a title of its own.
+    contents: list[dict[str, str]] = field(default_factory=list)
 
 
-_MARKDOWN = _renderer()
+class _TooMuch(Exception):
+    pass
 
 
-def html(folder: Path, doc: Doc) -> str:
-    """The document as safe HTML, or a sentence on why it can't be shown."""
-    try:
-        return _html(folder, doc)
-    except OSError as error:
-        return _sorry(f"The file can't be read: {error.strerror}.")
-    except Exception:
-        log.warning("can't show %s", folder / doc.path, exc_info=True)
-        return _sorry(f"The page can't show this file: {doc.path}.")
+class Renderer:
+    """Renders each text once, in a process of its own that is stopped when it takes too long."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._done: OrderedDict[str, dict[str, Any] | None] = OrderedDict()  # None for a text that was too much.
+        self._size = 0
+        self._doing: dict[str, threading.Event] = {}
+        self._places = threading.Semaphore(AT_ONCE)
+
+    def render(self, **job: str) -> dict[str, Any]:
+        key = hashlib.sha256(json.dumps(job).encode()).hexdigest()
+        while True:
+            with self._lock:
+                if key in self._done:
+                    self._done.move_to_end(key)
+                    result = self._done[key]
+                    break
+                doing = self._doing.get(key)
+                if not doing:
+                    self._doing[key] = threading.Event()
+            if doing:
+                doing.wait()
+                continue
+            try:
+                with self._places:
+                    result = self._run(job)
+                self._remember(key, result)
+            finally:
+                self._doing.pop(key).set()
+            break
+        if result is None:
+            raise _TooMuch
+        return result
+
+    def _remember(self, key: str, result: dict[str, Any] | None) -> None:
+        with self._lock:
+            self._done[key] = result
+            self._size += len(result["html"]) if result else 0
+            while self._size > REMEMBERED:
+                _, oldest = self._done.popitem(last=False)
+                self._size -= len(oldest["html"]) if oldest else 0
+
+    @staticmethod
+    def _run(job: dict[str, str]) -> dict[str, Any] | None:
+        command = [sys.executable, "-I", "-m", f"{__package__}.render"]
+        with subprocess.Popen(
+            command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        ) as process:
+            with suppress(OSError):  # Whoever reads another page goes first.
+                os.setpriority(os.PRIO_PROCESS, process.pid, 10)
+            try:
+                said, wrong = process.communicate(json.dumps(job).encode(), timeout=SECONDS)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                return None
+        if process.returncode:
+            last = wrong.decode("utf-8", "replace").strip().rpartition("\n")[2]
+            if last.startswith("MemoryError") or process.returncode < 0:
+                return None
+            log.warning("can't render %s: %s", job["path"], last or f"it ended with {process.returncode}")
+            raise _TooMuch  # Not remembered, because it is not the text that is wrong.
+        result = json.loads(said)
+        return result if len(result["html"]) <= LARGEST_PAGE else None
 
 
-def _html(folder: Path, doc: Doc) -> str:
-    path = Path(os.path.realpath(folder / doc.path))  # It takes links that lead round in a circle.
-    if not path.is_relative_to(os.path.realpath(folder)):  # Through a link.
-        return _sorry("This file is outside the delivery's folder, so it isn't shown.")
-    kind = path.suffix.lower()
-    if kind not in (*MARKDOWN, *PLAIN):
-        return _sorry(f"The page can't show {kind or 'this kind of'} files yet. This one is {doc.path}.")
-    if not path.is_file():
-        return _sorry(f"The file has gone: {doc.path}.")
-    if path.stat().st_size > LARGEST:
-        return _sorry(f"This file is too large to show: {doc.path}.")
-    content = path.read_bytes()
-    text = content.decode("utf-8", "replace")
-    changed = doc.hash and doc.hash != f"sha256:{hashlib.sha256(content).hexdigest()}"
-    note = f'<p class="card">The file has changed since version {doc.version} was published.</p>' if changed else ""
-    body = _MARKDOWN.render(text, {}) if kind in MARKDOWN else f"<pre>{escape(text)}</pre>"
-    return f'{note}<article class="md">{body}</article>'
-
-
-def _sorry(text: str) -> str:
+def sorry(text: str) -> str:
     return f'<p class="card">{escape(text)}</p>'
+
+
+def show(renderer: Renderer, root: Path, path: str, notes: str, pictures: str) -> Shown:
+    """The file at `path` in `root`, or a sentence on why it can't be shown. It never fails.
+
+    `notes` and `pictures` are the addresses, from the page, of what lies in the delivery's folder.
+    """
+    try:
+        return _show(renderer, root, path, notes, pictures)
+    except OSError as error:
+        return Shown(sorry(f"The file can't be read: {error.strerror}."))
+    except Exception:
+        log.warning("can't show %s", root / path, exc_info=True)
+        return Shown(sorry(f"The page can't show this file: {path}."))
+
+
+def _show(renderer: Renderer, root: Path, path: str, notes: str, pictures: str) -> Shown:
+    if files.private(path):
+        return Shown(sorry(f"This file is hidden, or named like something secret, so it isn't shown: {path}."))
+    real = files.inside(root, path)
+    if real is None:
+        return Shown(sorry("This file is outside the delivery's folder, so it isn't shown."))
+    kind = PurePosixPath(path).suffix.lower()
+    if kind not in files.SHOWN or real.suffix.lower() not in files.SHOWN:
+        return Shown(sorry(f"The page can't show {kind or 'this kind of'} files. This one is {path}."))
+    if not real.is_file():
+        return Shown(sorry(f"The file has gone: {path}."))
+    address = f"{pictures}{quote(path)}"
+    name = escape(PurePosixPath(path).name)
+    if kind in files.PICTURES:
+        return Shown(f'<article class="md"><a href="{address}"><img src="{address}" alt="{name}"></a></article>')
+    if kind in files.SOUNDS:
+        tag = files.SOUNDS[kind].partition("/")[0]
+        return Shown(f'<article class="md"><{tag} src="{address}" controls></{tag}></article>')
+    if real.stat().st_size > (sealed.LARGEST if kind in files.HTML else LARGEST):
+        return Shown(sorry(f"This file is too large to show: {path}."))
+    if kind in files.HTML:
+        # Its address is that of the page it is on, with `?frame`.
+        return Shown(
+            f'<p><a class="btn" href="?frame">Open on its own</a></p>'
+            f'<iframe class="mock" src="?frame" sandbox="allow-scripts" title="{name}"></iframe>'
+        )
+    text = real.read_bytes().decode("utf-8", "replace")
+    try:
+        result = renderer.render(text=text, path=path, notes=notes, pictures=pictures)
+    except _TooMuch:
+        said = "This file is too much to lay out, so here is its text as it was written."
+        return Shown(f'{sorry(said)}<article class="md"><pre class="plain">{escape(text)}</pre></article>')
+    return Shown(f'<article class="md">{result["html"]}</article>', result["titled"], result["contents"])
+
+
+def _is_html(name: str) -> bool:
+    return name.lower().endswith(files.HTML)
+
+
+def frame(root: Path, path: str) -> str | None:
+    """The mock-up at `path`, sealed. None if there is none that can be shown."""
+    real = None if files.private(path) else files.inside(root, path)
+    if real is None or not real.is_file() or not _is_html(path) or not _is_html(real.name):
+        return None
+    if real.stat().st_size > sealed.LARGEST:
+        return None
+    return sealed.sealed(real.read_text("utf-8", "replace"), path, sealed.reader(root))

@@ -1,5 +1,6 @@
 """What the page's server finds, sends and refuses. Nothing here needs a browser."""
 
+import base64
 import hashlib
 import json
 import os
@@ -421,17 +422,48 @@ def test_a_state_folder_that_cannot_be_written(tmp_path):
 # --- Documents ---------------------------------------------------------------------------------------------------
 
 
+def write(garden, path, content="x"):
+    file = garden.parent / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(content if isinstance(content, bytes) else content.encode())
+    return file
+
+
 def show(client, garden, text, name="plan"):
-    (garden.parent / f"docs/{name}.md").write_text(text)
+    write(garden, f"docs/{name}.md", text)
     answer = client.get(f"{GARDEN}/docs/{name}")
     assert answer.status_code == 200
     return answer.text
 
 
+def article(html):
+    return html[html.index("<article") : html.index("</article>")]
+
+
+def publish(garden, delivery, path, *more):
+    return delivery.ok("doc", "publish", path, "--record", garden, *more)
+
+
 def test_markdown(client, garden):
-    html = show(client, garden, "# Beds\n\n| a | b |\n|--|--:|\n| 1 | 2 |\n\n- one\n\n`x < y`\n")
-    for part in ("<h1>Beds</h1>", '<td class="right">2</td>', "<li>one</li>", "<code>x &lt; y</code>"):
-        assert part in html
+    html = show(
+        client,
+        garden,
+        "# Beds\n\n| a | b |\n|--|--:|\n| 1<br>2 | 2 |\n\n- one\n- [ ] to do\n- [x] done\n\n"
+        "`x < y` ~~old~~[^1]\n\n[^1]: A note\n\n"
+        "```python\ndef f(): return 1\n```\n\n```nonsense\na < b\n```\n\nSee https://a.example/b.\n",
+    )
+    for part in (
+        '<h1 id="beds">Beds</h1>', '<td class="right">2</td>', "<td>1<br>2</td>", "<li>one</li>",
+        "<code>x &lt; y</code>",
+        "<s>old</s>", '<a href="#fn1" id="fnref1"', '<li id="fn1"', '<span class="c-key">def</span>', "a &lt; b",
+        '<a href="https://a.example/b" rel="noopener noreferrer">https://a.example/b</a>.',
+    ):  # fmt: skip
+        assert part in html, part
+    boxes = re.findall(r"<input ([^>]*)> (to do|done)", html)
+    assert [(" ".join(sorted(given.split())), said) for given, said in boxes] == [
+        ('disabled="" type="checkbox"', "to do"),
+        ('checked="checked" disabled="" type="checkbox"', "done"),
+    ]
     assert "style=" not in html
 
 
@@ -439,28 +471,103 @@ def test_markdown(client, garden):
     "text",
     [
         "<script>alert(1)</script>",
+        "a <script>alert(1)</script> b",
+        "<script>\nalert(1)",
+        "<style>body { display: none }</style>",
         "<img src=x onerror=alert(1)>",
+        "<svg onload=alert(1)><script>alert(1)</script></svg>",
+        "<math><mtext><table><mglyph><style><img src=x onerror=alert(1)></style></table></mtext></math>",
+        "<iframe src='https://evil.example'></iframe>",
+        "<object data=x></object><embed src=x><base href='https://evil.example/'>",
+        "<meta http-equiv=refresh content='0;url=//evil.example'>",
+        "<form action='https://evil.example'><button>Go</button></form>",
+        "<a href='javascript:alert(1)'>x</a>",
+        "<a href='java&#10;script:alert(1)'>x</a>",
+        "<a href='//evil.example/x'>x</a>",
+        "<img src='//evil.example/x.png'><img src='https://evil.example/x.png' srcset='https://evil.example/y.png'>",
+        "<div class='wrap note' style='position:fixed' onclick=alert(1)>x</div></article></main>",
         "[x](javascript:alert(1))",
         "[x](data:text/html,<script>alert(1)</script>)",
         "[x](JaVaScRiPt:alert(1))",
+        "[x](vbscript:alert(1)) [x](file:///etc/passwd)",
         "<javascript:alert(1)>",
         "![x](https://evil.example/pixel.png)",
+        "![x](javascript:alert(1))",
         '[x](https://a.example/"onmouseover="alert(1))',
+        '![x"onerror="alert(1)](a.png "x\\" onerror=alert(1)")',
         "```\n</pre><script>alert(1)</script>\n```",
+        "```mermaid\n</pre><script>alert(1)</script>\n```",
+        '```"onclick=alert(1)\nx\n```',
         "a\n\n[x]: javascript:alert(1)\n[x]",
+        "[^1]\n\n[^1]: <img src=x onerror=alert(1)>",
+        "# <img src=x onerror=alert(1)>\n## <b onclick=alert(1)>x</b>\n## y",
     ],
 )
 def test_nothing_in_markdown_can_act(client, garden, text):
     html = show(client, garden, text)
-    body = html[html.index("<article") :]
-    assert not re.search(r"<(script|img|iframe|object)\b", body, re.IGNORECASE)
-    assert not re.search(r"<[^>]*\son\w+=", body.replace("&quot;", ""))
-    assert not re.search(r'href="(?!https?:)', body)
+    assert html.count("</article>") == 1
+    body = html[
+        html.index("<main") if "toc" not in html else html.index('<details class="toc') : html.index("</article>")
+    ]
+    assert not re.search(r"<(script|style|iframe|object|embed|base|meta|form|button|svg|math)\b", body, re.IGNORECASE)
+    for tag in re.findall(r"<[a-z][^>]*>", body, re.IGNORECASE):
+        bare = re.sub(r'"[^"]*"', '""', tag)
+        assert not re.search(r"\s(on\w+|style|srcset)\b", bare), tag
+        assert not re.search(r'class="(?!md|tw|mermaid|title|toc|card|foot|")', tag), tag
+    assert not re.search(r'href="(?!https?:|#|\.\./)', body)
+    assert not re.search(r'src="(?!\.\./files/)', body)
 
 
-def test_links_to_other_sites_work_and_others_are_text(client, garden):
-    html = show(client, garden, "[out](https://a.example/b?c=1&d=2) and [near](other.md)")
-    assert '<a href="https://a.example/b?c=1&amp;d=2" rel="noopener noreferrer">out</a> and near' in html
+def test_words_in_angle_brackets_are_not_lost(client, garden):
+    html = show(
+        client,
+        garden,
+        "Run delivery new <slug> --dir <a/b>, if a < b.\n\n<repo>/tmp\n\n<!-- a remark -->\n\n<!-- one\n\nThe end",
+    )
+    for part in ("delivery new &lt;slug&gt; --dir &lt;a/b&gt;, if a &lt; b", "&lt;repo&gt;/tmp"):
+        assert part in html
+    assert "a remark" not in html
+
+
+def test_links_between_notes(client, garden):
+    write(garden, "reports/soil.md", "# Soil\n\n[plan](../docs/plan.md#why) [home](.) [beds](../docs/beds.md)")
+    html = article(
+        show(
+            client,
+            garden,
+            "[a](../reports/soil.md#clay%20soil) [b](checks.md) [c](#here) [d](../../../x.md) [e](https://a.example/)",
+        )
+    )
+    found = re.findall(r'href="([^"]*)"', html)
+    assert found == ["../files/reports/soil.md#clay%20soil", "../files/docs/checks.md", "#here", "https://a.example/"]
+    soil = client.get(f"{GARDEN}/files/reports/soil.md")
+    assert '<h1 id="soil">Soil</h1>' in soil.text
+    assert 'href="../../files/docs/plan.md#why"' in soil.text
+    # A published document has one address, and the browser takes the `#why` along.
+    answer = client.get(f"{GARDEN}/files/docs/checks.md")
+    assert (answer.status_code, answer.headers["location"]) == (307, "../../docs/checks")
+    assert client.get(f"{GARDEN}/files/reports").headers["location"] == "reports/"
+    assert 'href="soil.md"' in client.get(f"{GARDEN}/files/reports/").text
+
+
+def test_one_title_and_the_contents(client, garden):
+    html = show(client, garden, "# Another title\n\n## One\n\n### In one\n\n## `Two` & *three*\n\n## One\n")
+    assert html.count("<h1") == 1
+    contents = re.search(r'<details class="toc">.*?</details>', html)[0]
+    assert re.findall(r'<a href="(.*?)">(.*?)</a>', contents) == [
+        ("#one", "One"), ("#two--three", "Two &amp; three"), ("#one-1", "One")
+    ]  # fmt: skip
+    for name in ("one", "two--three", "one-1"):
+        assert f'id="{name}"' in html
+    html = show(client, garden, "Only words\n\n## One")
+    assert '<h1 class="title">Garden plan</h1>' in html
+    assert "toc" not in html
+
+
+def test_what_a_document_says_about_itself(client, garden):
+    assert "allotment · Test plan · version 1 · waiting for you<" in client.get(f"{GARDEN}/docs/checks").text
+    assert "allotment · Plan · version 2 · for agents<" in client.get(f"{GARDEN}/docs/beds").text
+    assert "allotment · Design · version 1 · approved<" in client.get(f"{GARDEN}/docs/plan").text
 
 
 def test_a_document_that_changed_after_publishing_says_so(garden, client):
@@ -471,6 +578,46 @@ def test_a_document_that_changed_after_publishing_says_so(garden, client):
     assert said in client.get(f"{GARDEN}/docs/plan").text
     garden.write_text(garden.read_text().replace(old, f"sha256:{hashlib.sha256(file.read_bytes()).hexdigest()}"))
     assert said not in client.get(f"{GARDEN}/docs/plan").text
+
+
+def test_versions(client, garden, delivery):
+    write(garden, "docs/soil.md", "# Soil one\n\n![Clay](../shots/clay.png)\n")
+    write(garden, "shots/clay.png", "first")
+    publish(garden, delivery, "docs/soil.md", "--step", "layout", "--kind", "report", "--state", "approved")
+    assert "Versions" not in client.get(f"{GARDEN}/docs/soil").text
+    write(garden, "shots/clay.png", "second")
+    publish(garden, delivery, "docs/soil.md")
+    write(garden, "docs/soil.md", "# Soil three")
+    publish(garden, delivery, "docs/soil.md")
+    write(garden, "docs/soil.md", "# Soil, being written")
+
+    latest = client.get(f"{GARDEN}/docs/soil").text
+    assert "Soil three" in latest
+    assert 'You approved <a href="../docs/soil/v1">version 1</a>; this is version 3.' in latest
+    assert 'changed since version 3 was published. <a href="../files/docs/soil.md?now">' in latest
+    assert "Soil, being written" in client.get(f"{GARDEN}/files/docs/soil.md?now").text
+    assert re.findall(r'<a href="(\.\./docs/soil[^"]*)">\d', latest) == ["../docs/soil/v1", "../docs/soil/v2"]
+
+    for number, content, state in ((1, b"first", "approved"), (2, b"second", "an earlier version")):
+        old = client.get(f"{GARDEN}/docs/soil/v{number}").text
+        assert "Soil one" in old
+        assert f"version {number} · {state}<" in old
+        assert f'This is version {number}. The latest is <a href="../../docs/soil">version 3</a>.' in old
+        picture = re.search(r'<img src="([^"]*)"', old)[1]
+        assert picture == f"../../docs/soil/v{number}/shots/clay.png"
+        answer = client.get(str(client.base_url.join(f"{GARDEN}/docs/soil/v{number}").join(picture)))
+        assert (answer.content, answer.headers["content-type"]) == (content, "image/png")
+    assert client.get(f"{GARDEN}/docs/soil/v3").status_code == 200
+    for gone in ("v4", "v0", "v1/shots/none.png", "v1/docs/soil.md", "v1/%2e%2e/about.json", "vx"):
+        assert client.get(f"{GARDEN}/docs/soil/{gone}").status_code == 404, gone
+
+
+def test_a_version_without_a_copy(client, garden, delivery):
+    """Published by a command that kept none."""
+    assert client.get(f"{GARDEN}/docs/beds/v2").status_code == 200
+    html = client.get(f"{GARDEN}/docs/beds").text
+    assert "You approved version 1; this is version 2." in html
+    assert client.get(f"{GARDEN}/docs/beds/v1").status_code == 404
 
 
 def test_documents_that_cannot_be_shown(client, garden, tmp_path, monkeypatch):
@@ -490,17 +637,166 @@ def test_documents_that_cannot_be_shown(client, garden, tmp_path, monkeypatch):
     file.unlink()
     file.write_text("Hi")
     with monkeypatch.context() as patch:
-        patch.setattr(documents._MARKDOWN, "render", lambda *given: {}["gone"])
+        patch.setattr(documents.Renderer, "render", lambda *given, **more: {}["gone"])
         assert "can&#x27;t show this file" in client.get(f"{GARDEN}/docs/plan").text
-    garden.write_text(garden.read_text().replace("docs/plan.md", "docs/plan.html"))
-    assert "can&#x27;t show .html files yet" in client.get(f"{GARDEN}/docs/plan").text
+    garden.write_text(garden.read_text().replace("docs/plan.md", "docs/plan.pdf"))
+    assert "can&#x27;t show .pdf files" in client.get(f"{GARDEN}/docs/plan").text
+    garden.write_text(garden.read_text().replace("docs/plan.pdf", ".env.md"))
+    write(garden, ".env.md", "hush")
+    html = client.get(f"{GARDEN}/docs/plan").text
+    assert "isn&#x27;t shown" in html
+    assert "hush" not in html
     assert client.get(f"{GARDEN}/docs/nothing").status_code == 404
 
 
 def test_plain_text(client, garden):
-    garden.write_text(garden.read_text().replace("docs/plan.md", "docs/plan.txt"))
-    (garden.parent / "docs/plan.txt").write_text("a <b> c")
-    assert "<pre>a &lt;b&gt; c</pre>" in client.get(f"{GARDEN}/docs/plan").text
+    garden.write_text(garden.read_text().replace("docs/plan.md", "docs/plan.yaml"))
+    write(garden, "docs/plan.yaml", "a: <b>\n")
+    assert (
+        '<pre class="plain" tabindex="0"><span class="c-key">a</span>: &lt;b&gt;\n</pre>'
+        in client.get(f"{GARDEN}/docs/plan").text
+    )
+
+
+# --- How much a document may take ----------------------------------------------------------------------------------
+
+
+def test_a_document_that_takes_too_long_is_shown_as_text(client, garden, monkeypatch):
+    monkeypatch.setattr(documents, "SECONDS", 0.7)
+    text = "<b>Awkward</b> " + "[a](" * 200_000
+    start = time.monotonic()
+    html = show(client, garden, text)
+    assert time.monotonic() - start < 5
+    assert "too much to lay out" in html
+    assert "&lt;b&gt;Awkward&lt;/b&gt;" in html
+    monkeypatch.setattr(documents.Renderer, "_run", lambda job: pytest.fail("asked again"))
+    assert "too much to lay out" in show(client, garden, text)
+
+
+def test_a_document_that_gets_too_long_is_shown_as_text(client, garden, monkeypatch):
+    monkeypatch.setattr(documents, "LARGEST_PAGE", 50)
+    assert "too much to lay out" in show(client, garden, "* a\n" * 20)
+
+
+def test_a_document_that_needs_too_much_memory_is_shown_as_text(client, garden, monkeypatch):
+    run = "import json, sys; job = json.load(sys.stdin); print('MemoryError', file=sys.stderr); sys.exit(1)"
+    right = subprocess.Popen
+    monkeypatch.setattr(subprocess, "Popen", lambda command, **more: right([sys.executable, "-c", run], **more))
+    assert "too much to lay out" in show(client, garden, "Words")
+
+
+def test_other_pages_do_not_wait_for_an_awkward_document(client, garden, monkeypatch):
+    monkeypatch.setattr(documents, "SECONDS", 6)
+    write(garden, "docs/plan.md", ("[a](" * 25 + "\n") * 19_000)
+    waiting = threading.Thread(target=client.get, args=(f"{GARDEN}/docs/plan",))
+    waiting.start()
+    slowest = 0.0
+    while waiting.is_alive():
+        start = time.monotonic()
+        assert client.get(f"{GARDEN}/docs/beds").status_code == 200
+        assert client.get(f"{GARDEN}/data.json").status_code == 200
+        slowest = max(slowest, time.monotonic() - start)
+    assert slowest < 2
+
+
+def test_a_text_is_laid_out_once(monkeypatch):
+    runs = []
+
+    def run(job):
+        runs.append(job["path"])
+        time.sleep(0.1)
+        return {"html": "x" * 10}
+
+    renderer = documents.Renderer()
+    monkeypatch.setattr(documents.Renderer, "_run", staticmethod(run))
+    at_once = [threading.Thread(target=renderer.render, kwargs={"path": "a"}) for _ in range(5)]
+    for thread in at_once:
+        thread.start()
+    for thread in at_once:
+        thread.join()
+    assert runs == ["a"]
+    monkeypatch.setattr(documents, "REMEMBERED", 25)
+    for path in ("b", "a", "c", "a", "b"):
+        renderer.render(path=path)
+    assert runs == ["a", "b", "c", "b"]
+
+
+# --- Other files -------------------------------------------------------------------------------------------------
+
+
+def test_other_files_are_listed(client, garden, delivery):
+    for path in ("notes.md", "reports/a.md", "reports/b/c.png", ".env", "run.py", "clone/README.md", "clone/.git/HEAD"):
+        write(garden, path)
+    found = client.get(f"{GARDEN}/files.json").json()
+    assert found == {"files": ["notes.md"], "folders": [["reports", 2]]}
+    html = client.get(f"{GARDEN}/files/reports/").text
+    assert re.findall(r'class="doc" href="([^"]*)"', html) == ["b/", "a.md"]
+    assert 'href="c.png"' in client.get(f"{GARDEN}/files/reports/b/").text
+
+
+def test_nothing_else_is_served(client, garden, tmp_path):
+    (tmp_path / "outside").mkdir()
+    (tmp_path / "outside/hush.md").write_text("hush")
+    for path in (
+        ".env",
+        ".hidden/a.md",
+        "secrets.json",
+        "run.py",
+        "clone/README.md",
+        "clone/.git/HEAD",
+        "src/a.md",
+        "key.pem",
+    ):
+        write(garden, path, "hush")
+    (garden.parent / "out").symlink_to(tmp_path / "outside")
+    (garden.parent / "out.md").symlink_to(tmp_path / "outside/hush.md")
+    for path in (
+        ".env", ".hidden/a.md", "secrets.json", "run.py", "clone/README.md", "clone/.git/HEAD", "clone/", "clone",
+        "src/a.md", "key.pem", "out.md", "out/hush.md", "out/", "%2e%2e/%2e%2e/%2e%2e/outside/hush.md",
+        "docs/..%2f..%2f..%2f..%2foutside%2fhush.md",
+        "%2fetc%2fpasswd", "/etc/passwd", "a%00.md", ".versions/", ".delivery.yaml.lock", "", "x" * 3000 + ".md",
+    ):  # fmt: skip
+        answer = client.get(f"{GARDEN}/files/{path}")
+        assert answer.status_code == 404, path
+        assert "hush" not in answer.text.replace("hush.md", "")
+
+
+def test_pictures_and_recordings(client, garden):
+    write(garden, "a b.svg", "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>")
+    write(garden, "hum.mp3", "0123456789")
+    answer = client.get(f"{GARDEN}/files/a%20b.svg")
+    assert answer.headers["content-type"] == "image/svg+xml"
+    assert answer.headers["content-security-policy"].startswith("sandbox; default-src 'none'")
+    assert client.get(f"{GARDEN}/files/a%20b.svg", headers={"If-None-Match": answer.headers["etag"]}).status_code == 304
+    part = client.get(f"{GARDEN}/files/hum.mp3", headers={"Range": "bytes=2-4"})
+    assert (part.status_code, part.content) == (206, b"234")
+
+
+def test_a_mock_up_is_sealed_with_its_parts_inside(client, garden, delivery):
+    write(garden, "mock/look.css", "a { background: url('back.png') } b { background: url(look.css) }")
+    write(garden, "mock/back.png", "picture")
+    write(garden, "mock/act.js", "act()")
+    write(garden, "secret.js", "hush")
+    page = """<!doctype html><head><link rel="stylesheet" href="look.css"></head><img src=back.png alt="x">
+        <script src='act.js'></script><script src="../run.sh"></script>
+        <img src="https://a.example/x.png"><a href="look.md">x</a>"""
+    write(garden, "mock/page.html", page)
+    publish(garden, delivery, "mock/page.html", "--step", "layout", "--kind", "mock-up")
+    html = client.get(f"{GARDEN}/docs/page").text
+    assert '<iframe class="mock" src="?frame" sandbox="allow-scripts"' in html
+    for address in (f"{GARDEN}/docs/page?frame", f"{GARDEN}/docs/page/v1?frame"):
+        frame = client.get(address)
+        policy = frame.headers["content-security-policy"]
+        assert policy.startswith("sandbox allow-scripts; default-src 'none'")
+        assert "allow-same-origin" not in policy
+        assert "'self'" not in policy.replace("frame-ancestors 'self'", "")
+        assert 'src="data:text/javascript;base64,YWN0KCk="' in frame.text
+        assert frame.text.count('src="data:image/png;base64,cGljdHVyZQ=="') == 1
+        styles = base64.b64decode(re.search(r'href="data:text/css;base64,([^"]*)"', frame.text)[1]).decode()
+        assert styles == "a { background: url(data:image/png;base64,cGljdHVyZQ==) } b { background: url(look.css) }"
+        assert 'src="../run.sh"' in frame.text
+    for path in ("docs/plan?frame", "files/mock/act.js"):
+        assert client.get(f"{GARDEN}/{path}").status_code == 404
 
 
 # --- Settings and the command ------------------------------------------------------------------------------------

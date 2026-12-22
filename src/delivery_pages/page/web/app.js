@@ -107,6 +107,7 @@ async function keepAsking() {
   await load();
   if (Date.now() - lastLook > STILL_LOOKING_EVERY) look();
   clearTimeout(timer);
+  if (data && !isHome && location.hash === "#documents") askForOthers();
   timer = setTimeout(keepAsking, ASK_EVERY);
 }
 document.addEventListener("visibilitychange", keepAsking);
@@ -384,7 +385,39 @@ function phaseStep(s) {
   );
 }
 
-function documents(d) {
+const OTHERS_EVERY = 30_000;
+let others = null; // The files nobody published. They are not in the record, so they are asked for apart from it.
+let othersAt = 0;
+
+async function askForOthers() {
+  if (Date.now() - othersAt < OTHERS_EVERY) return;
+  othersAt = Date.now();
+  try {
+    const answer = await fetch("files.json", { cache: "no-cache" });
+    if (!answer.ok) return;
+    const latest = await answer.json();
+    if (JSON.stringify(latest) === JSON.stringify(others)) return;
+    others = latest;
+    draw();
+  } catch {} // The page already says when it can't reach the server.
+}
+
+function otherFiles() {
+  askForOthers();
+  if (!others?.files.length && !others?.folders.length) return null;
+  const address = (path) => `files/${path.split("/").map(encodeURIComponent).join("/")}`;
+  const line = (path, more) => h("a", { class: "doc", href: address(path), "data-key": `file ${path}` }, h("span", { class: "t" }, path), h("span", { class: "mut" }, more));
+  return card(
+    h("h2", {}, "Other files"),
+    h("p", { class: "mut" }, "In the delivery's folder, but not published as documents."),
+    others.folders.map(([name, count]) => line(`${name}/`, plural(count, "file"))),
+    others.files.map((name) => line(name, null)),
+  );
+}
+
+const documents = (d) => [published(d), otherFiles()];
+
+function published(d) {
   if (!d.docs.length) return card(h("p", { class: "mut" }, "No documents yet."));
   const kinds = ["All", ...new Set(d.docs.map((doc) => doc.kind))];
   const kind = kinds.includes(reader.kind) ? reader.kind : "All";
