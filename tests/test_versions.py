@@ -130,6 +130,26 @@ def test_what_lies_in_code_is_not_published(folder, delivery, name):
     assert not (folder / files.VERSIONS).exists()
 
 
+def test_a_picture_swapped_for_a_link_while_it_is_copied(folder, delivery, tmp_path, monkeypatch):
+    write(folder, "beds.md", "![Beds](a.png)")
+    write(folder, "a.png")
+    outside = write(tmp_path, "outside.png", "hush")
+    right, looks = files.opened, []
+
+    def opened(real):
+        if real.name == "a.png":
+            looks.append(real)
+            if len(looks) == 2:  # First its size, then its content.
+                real.unlink()
+                real.symlink_to(outside)
+        return right(real)
+
+    monkeypatch.setattr(files, "opened", opened)
+    delivery.refused("doc", "publish", "beds.md", *FIRST)
+    assert len(looks) == 2
+    assert not [p for p in (folder / files.VERSIONS).rglob("*.png") if p.read_text() == "hush"]
+
+
 # --- What a document uses ------------------------------------------------------------------------------------------
 
 

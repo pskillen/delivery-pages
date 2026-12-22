@@ -142,15 +142,16 @@ def _show(renderer: Renderer, root: Path, path: str, notes: str, pictures: str) 
     if kind in files.SOUNDS:
         tag = files.SOUNDS[kind].partition("/")[0]
         return Shown(f'<article class="md"><{tag} src="{address}" controls></{tag}></article>')
-    if real.stat().st_size > (sealed.LARGEST if kind in files.HTML else LARGEST):
-        return Shown(sorry(f"This file is too large to show: {path}."))
+    with files.opened(real) as file:
+        if os.fstat(file.fileno()).st_size > (sealed.LARGEST if kind in files.HTML else LARGEST):
+            return Shown(sorry(f"This file is too large to show: {path}."))
+        text = "" if kind in files.HTML else file.read().decode("utf-8", "replace")
     if kind in files.HTML:
         # Its address is that of the page it is on, with `?frame`.
         return Shown(
             f'<p><a class="btn" href="?frame">Open on its own</a></p>'
             f'<iframe class="mock" src="?frame" sandbox="allow-scripts" title="{name}"></iframe>'
         )
-    text = real.read_bytes().decode("utf-8", "replace")
     try:
         result = renderer.render(text=text, path=path, notes=notes, pictures=pictures)
     except _TooMuch:
@@ -170,6 +171,11 @@ def frame(root: Path, path: str) -> str | None:
         return None
     if not _is_html(path) or not _is_html(real.name):
         return None
-    if real.stat().st_size > sealed.LARGEST:
+    try:
+        with files.opened(real) as file:
+            if os.fstat(file.fileno()).st_size > sealed.LARGEST:
+                return None
+            text = file.read().decode("utf-8", "replace")
+    except OSError:
         return None
-    return sealed.sealed(real.read_text("utf-8", "replace"), path, sealed.reader(root))
+    return sealed.sealed(text, path, sealed.reader(root))

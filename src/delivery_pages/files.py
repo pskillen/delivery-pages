@@ -1,11 +1,17 @@
-"""What may be read from a delivery's folder, for the command that copies documents and the page that shows them."""
+"""What may be read from a delivery's folder, for the command that copies documents and the page that shows them.
 
+`root` is always the real path of a folder, without links in it. A folder that turns into a link opens nothing.
+"""
+
+import errno
 import os
 import re
+import stat
 from collections.abc import Iterable, Iterator
 from html import unescape
 from pathlib import Path, PurePosixPath
 from posixpath import normpath
+from typing import BinaryIO
 from urllib.parse import unquote
 
 from .words import RECORD_NAME
@@ -58,14 +64,39 @@ def private(path: str) -> bool:
 
 
 def inside(root: Path, path: str) -> Path | None:
-    """The real file or folder at `path`. None if a link leads out of `root`, or to something hidden in it."""
+    """The real file or folder at `path`. None if a link leads out of `root`, or to something hidden in it.
+
+    What lies there can change at any moment, so read it through `opened`.
+    """
     if "\0" in path:
         return None
-    top = os.path.realpath(root)
+    top = str(root)
     real = os.path.realpath(os.path.join(top, path))  # It takes links that lead round in a circle.
     if real == top:
         return Path(real)
     return Path(real) if real.startswith(top + os.sep) and not private(os.path.relpath(real, top)) else None
+
+
+FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_PATH", 0)
+
+
+def opened(real: Path) -> BinaryIO:
+    """The ordinary file at `real`, a path that `inside` gave. It fails if any part of the path has become a link."""
+    *folders, name = real.parts[1:]
+    at = os.open(real.anchor, FOLDER)
+    try:
+        for folder in folders:
+            below = os.open(folder, FOLDER, dir_fd=at)
+            os.close(at)
+            at = below
+        # Without waiting, because opening a pipe could take for ever.
+        file = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=at)
+    finally:
+        os.close(at)
+    if not stat.S_ISREG(os.fstat(file).st_mode):
+        os.close(file)
+        raise OSError(errno.EINVAL, "it isn't an ordinary file", str(real))
+    return os.fdopen(file, "rb")
 
 
 def is_checkout(folder: Path) -> bool:
@@ -80,11 +111,10 @@ def _is_code(folder: Path) -> bool:
 
 def in_code(root: Path, path: str, real: Path) -> bool:
     """Whether `path`, or the place it really lies in, is in a clone, a worktree or a folder of code below `root`."""
-    top = Path(os.path.realpath(root))
-    for end in (Path(normpath(top / path)), real):
+    for end in (Path(normpath(root / path)), real):
         folder = end if end.is_dir() else end.parent
-        while folder != top:
-            if not folder.is_relative_to(top) or _is_code(folder):
+        while folder != root:
+            if not folder.is_relative_to(root) or _is_code(folder):
                 return True
             folder = folder.parent
     return False
@@ -104,17 +134,16 @@ def open_to_readers(root: Path, path: str, kinds: Iterable[str] = SHOWN) -> Path
 def listing(root: Path) -> list[str]:
     """Every file that `open_to_readers` lets through, except the record itself, without following links to folders."""
     found: list[str] = []
-    top = os.path.realpath(root)
-    if is_checkout(Path(top)):
+    if is_checkout(root):
         return found
-    for folder, folders, names in os.walk(top):
+    for folder, folders, names in os.walk(root):
         folders[:] = sorted(f for f in folders if not f.startswith(".") and not _is_code(Path(folder, f)))
         for name in sorted(names):
-            path = os.path.relpath(os.path.join(folder, name), top)
+            path = os.path.relpath(os.path.join(folder, name), root)
             if not name.lower().endswith(SHOWN) or private(path) or path == RECORD_NAME:
                 continue
             full = os.path.join(folder, name)
-            if os.path.isfile(full) and (not os.path.islink(full) or open_to_readers(Path(top), path)):
+            if os.path.isfile(full) and (not os.path.islink(full) or open_to_readers(root, path)):
                 found.append(path)
         if len(found) >= MOST_FILES:
             break

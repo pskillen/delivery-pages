@@ -118,7 +118,8 @@ def _publish(args: argparse.Namespace) -> str:
     folder = record.resolve().parent
     file, path = _document(args.path, folder)
     try:
-        content = file.read_bytes()
+        with files.opened(file) as opened:
+            content = opened.read()
         parts = versions.parts(folder, path, content)
     except OSError as error:
         raise Refused(f"can't read {error.filename or file}: {error.strerror}") from error

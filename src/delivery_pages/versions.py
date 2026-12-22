@@ -5,7 +5,6 @@ A copy lies in `.versions/<document>/<number>/` beside the record, the one place
 and `about.json` says which of the files is the document.
 """
 
-import filecmp
 import json
 import os
 import shutil
@@ -57,14 +56,18 @@ def parts(root: Path, path: str, content: bytes) -> Parts:
             continue
         seen.add(name)
         real = files.open_to_readers(root, name, (*files.MEDIA, *files.PARTS))
-        size = real.stat().st_size if real and real.is_file() else None
-        if size is None or size > min(LARGEST_PART, space):
+        if real is None or not real.is_file():
             left_out.append(name)
             continue
-        space -= size
-        found[name] = real
-        if name.lower().endswith(".css"):
-            todo += files.uses(real.read_text("utf-8", "replace"), name)
+        with files.opened(real) as file:
+            size = os.fstat(file.fileno()).st_size
+            if size > min(LARGEST_PART, space):
+                left_out.append(name)
+                continue
+            space -= size
+            found[name] = real
+            if name.lower().endswith(".css"):
+                todo += files.uses(file.read().decode("utf-8", "replace"), name)
     return Parts(found, tuple(left_out))
 
 
@@ -75,10 +78,11 @@ def _place(root: Path, name: str, version: int) -> Path:
 def copy_of(root: Path, name: str, version: int) -> Copy | None:
     """The copy of one version. None if none was kept, or it is no longer whole."""
     place = _place(root, name, version)
-    if os.path.realpath(place / "files") != str(_place(Path(os.path.realpath(root)), name, version) / "files"):
+    if os.path.realpath(place / "files") != str(place / "files"):
         return None  # A link, which might lead out of the folder.
     try:
-        about = json.loads((place / "about.json").read_text("utf-8"))
+        with files.opened(place / "about.json") as file:
+            about = json.load(file)
         found = Copy(place / "files", str(about["path"]), str(about["title"]), about.get("published"))
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
@@ -109,8 +113,21 @@ def same_parts(root: Path, name: str, version: int, path: str, now: Parts) -> bo
     before = by_link(str(PurePosixPath(copy.path).parent), [p for p in copied if p != copy.path])
     after = by_link(str(PurePosixPath(path).parent), list(now.found))
     return before.keys() == after.keys() and all(
-        filecmp.cmp(copy.folder / before[link], now.found[after[link]], shallow=False) for link in before
+        _equal(copy.folder / before[link], now.found[after[link]]) for link in before
     )
+
+
+def _equal(one: Path, other: Path) -> bool:
+    try:
+        with files.opened(one) as a, files.opened(other) as b:
+            if os.fstat(a.fileno()).st_size != os.fstat(b.fileno()).st_size:
+                return False
+            while part := a.read(1_000_000):
+                if part != b.read(1_000_000):
+                    return False
+            return True
+    except OSError:
+        return False
 
 
 def keep(root: Path, doc: dict, content: bytes, now: Parts) -> None:
@@ -142,10 +159,11 @@ def keep(root: Path, doc: dict, content: bytes, now: Parts) -> None:
 
 def _copy(source: Path, goal: Path, earlier: Path | None) -> None:
     """A picture that hasn't changed since the version before takes no more space."""
-    if earlier and earlier.is_file() and not earlier.is_symlink() and filecmp.cmp(source, earlier, shallow=False):
+    if earlier and _equal(source, earlier):
         try:
             os.link(earlier, goal)
             return
         except OSError:  # Not on every disk.
             pass
-    shutil.copyfile(source, goal)
+    with files.opened(source) as file, goal.open("wb") as copy:
+        shutil.copyfileobj(file, copy)

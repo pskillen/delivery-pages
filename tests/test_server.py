@@ -19,7 +19,7 @@ pytest.importorskip("fastapi", reason="needs `uv sync --extra page`")
 from fastapi.testclient import TestClient
 from serving import put, settings
 
-from delivery_pages import changes, page, store
+from delivery_pages import changes, files, page, store
 from delivery_pages.page import documents, records, server, view
 from delivery_pages.page.looked import Looked
 from delivery_pages.settings import Settings
@@ -744,6 +744,60 @@ def test_other_files_are_listed(client, garden, delivery):
     html = client.get(f"{GARDEN}/files/reports/").text
     assert re.findall(r'class="doc" href="([^"]*)"', html) == ["b/", "a.md"]
     assert 'href="c.png"' in client.get(f"{GARDEN}/files/reports/b/").text
+
+
+@pytest.mark.parametrize("swapped", ["file", "folder"])
+@pytest.mark.parametrize(
+    ("address", "path"),
+    [
+        ("files/loose/a.md", "loose/a.md"),
+        ("files/loose/a.png", "loose/a.png"),
+        ("files/loose/a.html?frame", "loose/a.html"),
+        ("files/loose/b.html?frame", "loose/b.css"),
+        ("docs/plan", "docs/plan.md"),
+        ("docs/soil/v1", ".versions/soil/1/files/loose/soil.md"),
+        ("docs/soil/v1/loose/a.png", ".versions/soil/1/files/loose/a.png"),
+    ],
+)
+def test_a_file_swapped_for_a_link_while_it_is_served(
+    client, garden, delivery, tmp_path, monkeypatch, address, path, swapped
+):
+    """Between looking at where a path leads and opening it."""
+    write(garden, "loose/a.png")
+    write(garden, "loose/a.md")
+    write(garden, "loose/a.html")
+    write(garden, "loose/b.css")
+    write(garden, "loose/b.html", "<link rel=stylesheet href=b.css>")
+    write(garden, "loose/soil.md", "![A](a.png)")
+    publish(garden, delivery, "loose/soil.md", "--step", "layout", "--kind", "report")
+    file = garden.parent / path
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / file.name).write_text("hush")
+    assert client.get(f"{GARDEN}/{address}").status_code == 200
+    right, swaps = files.opened, []
+
+    def opened(real):
+        if real == file and not swaps:
+            swaps.append(real)
+            harmed = file if swapped == "file" else file.parent
+            harmed.rename(harmed.with_name("aside"))
+            harmed.symlink_to(outside / file.name if swapped == "file" else outside)
+        return right(real)
+
+    monkeypatch.setattr(files, "opened", opened)
+    text = client.get(f"{GARDEN}/{address}").text
+    assert swaps
+    assert "hush" not in text
+    assert base64.b64encode(b"hush").decode() not in text
+
+
+def test_a_picture_can_be_sent_in_parts(client, garden):
+    write(garden, "shots/film.webm", "0123456789")
+    answer = client.get(f"{GARDEN}/files/shots/film.webm", headers={"Range": "bytes=2-4"})
+    assert (answer.status_code, answer.text) == (206, "234")
+    tag = client.get(f"{GARDEN}/files/shots/film.webm").headers["etag"]
+    assert client.get(f"{GARDEN}/files/shots/film.webm", headers={"If-None-Match": tag}).status_code == 304
 
 
 def test_nothing_else_is_served(client, garden, tmp_path):

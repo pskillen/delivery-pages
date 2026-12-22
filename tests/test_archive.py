@@ -13,7 +13,7 @@ pytest.importorskip("fastapi", reason="needs `uv sync --extra page`")
 from fastapi.testclient import TestClient
 from serving import put, running, settings
 
-from delivery_pages import changes, cli, store
+from delivery_pages import changes, cli, files, store
 from delivery_pages.page import archive, records, server
 from delivery_pages.store import Refused
 
@@ -256,6 +256,27 @@ def test_links_out_of_the_folder_are_not_copied(garden, tmp_path):
     copied = [p for p in (tmp_path / "state/archive").rglob("*") if p.is_file()]
     assert copied
     assert not [p for p in copied if b"hush" in p.read_bytes()]
+
+
+@pytest.mark.parametrize("path", ["docs/plan.md", "reports/soil.md", ".versions/plan/3/files/docs/plan.md"])
+def test_a_file_swapped_for_a_link_while_it_is_copied(garden, tmp_path, monkeypatch, path):
+    outside = tmp_path / "hush.md"
+    outside.write_text("hush")
+    right, swaps = files.opened, []
+
+    def opened(real):
+        if real == garden.parent / path:
+            swaps.append(real)
+            real.unlink()
+            real.symlink_to(outside)
+        return right(real)
+
+    monkeypatch.setattr(files, "opened", opened)
+    look(start(tmp_path))
+    assert swaps
+    kept = tmp_path / "state/archive"
+    assert [p for p in kept.rglob("*") if p.is_file()]
+    assert not [p for p in kept.rglob("*") if p.is_file() and b"hush" in p.read_bytes()]
 
 
 def test_published_code_is_not_copied(garden, tmp_path):

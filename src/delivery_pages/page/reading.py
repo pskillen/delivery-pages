@@ -72,7 +72,7 @@ class Reading:
         real = files.inside(copy.folder, path) if copy and not files.private(path) else None
         if real is None or not real.is_file() or real.suffix.lower() not in files.MEDIA:
             raise HTTPException(404, f"Version {version} of {doc.title} has no picture called {path}.")
-        return answers.media(request, real)
+        return _media(request, real)
 
     # --- Other files ---
 
@@ -94,7 +94,7 @@ class Reading:
             shown = documents.Shown(_folder(self._list(root), clean, up))
             return _page(request, f"{clean}/", d.delivery, up, f"{d.repo} · Other files", "", shown)
         if real.suffix.lower() in files.MEDIA:
-            return answers.media(request, real)
+            return _media(request, real)
         if "frame" in request.query_params:
             return _framed(request, root, clean)
         shown = documents.show(self._renderer, root, clean, f"{up}files/", f"{up}files/")
@@ -124,6 +124,13 @@ def _doc(entry: Entry, name: str) -> Doc:
             404, f"There is no document called {name} in {entry.delivery.repo}/{entry.delivery.delivery}."
         )
     return doc
+
+
+def _media(request: Request, real: Path) -> Response:
+    try:
+        return answers.media(request, real)
+    except OSError as error:
+        raise HTTPException(404, f"{real.name} can't be read: {error.strerror}.") from error
 
 
 def _framed(request: Request, root: Path, path: str) -> Response:
@@ -160,7 +167,7 @@ def _notes(root: Path, doc: Doc, number: int, copy: versions.Copy | None, up: st
     if doc.approved and doc.approved != number:
         notes.append(_note(f"You approved {link(doc.approved)}; this is version {number}."))
     file = None if entry.archived and copy else files.inside(root, doc.path)
-    if doc.hash and file and file.is_file() and doc.hash != _hash(file):
+    if doc.hash and file and _hash(file) not in (doc.hash, None):
         said = f"The file has changed since version {number} was published."
         if copy and files.open_to_readers(root, doc.path):
             said += f' <a href="{up}files/{quote(doc.path)}?now">See it as it is now</a>.'
@@ -168,9 +175,12 @@ def _notes(root: Path, doc: Doc, number: int, copy: versions.Copy | None, up: st
     return notes
 
 
-def _hash(file: Path) -> str:
-    with file.open("rb") as content:
-        return f"sha256:{hashlib.file_digest(content, 'sha256').hexdigest()}"
+def _hash(real: Path) -> str | None:
+    try:
+        with files.opened(real) as file:
+            return f"sha256:{hashlib.file_digest(file, 'sha256').hexdigest()}"
+    except OSError:
+        return None
 
 
 def _folder(listing: list[str], path: str, up: str) -> str:

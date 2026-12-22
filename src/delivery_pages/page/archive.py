@@ -4,19 +4,20 @@ Each is copied to `<archive>/<repo>/<slug>/`, laid out like the folder it came f
 show the other. Nothing here is ever deleted to make room. A full archive refuses new copies, and the page says so.
 """
 
+import errno
 import json
 import logging
 import os
 import shutil
-import stat
 import tempfile
 import threading
 import time
 from collections.abc import Iterable, Iterator
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import BinaryIO
 
 from .. import files, versions
 from ..words import RECORD_NAME
@@ -28,6 +29,7 @@ LOOK_CLOSELY_EVERY = 30  # Looks. Then it goes through the files even if the rec
 OTHERS_LIMIT = 100_000_000  # Bytes of files nobody published, for one delivery. The smallest go first.
 PASSING = (".new-", ".old-")  # How the names of folders start that are on their way in or out.
 PASSED_SECONDS = 3600.0
+GONE = (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.EINVAL)  # Nothing there, or a link or a pipe by now.
 ABOUT = ".kept.json"  # A hidden name, so that it is never shown.
 
 log = logging.getLogger(__name__)
@@ -113,7 +115,8 @@ class Archive:
             elif not fresh:  # What the copy lacks may have been cleared away since.
                 left_out = max(left_out, about.left_out)
                 trouble = about.trouble if copier.vanished else None
-            text = entry.path.read_bytes()
+            with files.opened(entry.path) as file:
+                text = file.read()
             if not (into / RECORD_NAME).exists() or (into / RECORD_NAME).read_bytes() != text:
                 _write(into / RECORD_NAME, text)  # Last, because a copy counts from when it has a record.
             now = datetime.now(UTC).isoformat(timespec="seconds")
@@ -143,12 +146,19 @@ class _Copier:
         """Whether the copy at `path` is as the file is now."""
         real = files.inside(self.source, path) if not path.startswith(f"{files.VERSIONS}/") else self.source / path
         try:
-            found = real.stat() if real else None
-        except OSError:
-            found = None
-        if found is None or not stat.S_ISREG(found.st_mode):
+            file = files.opened(real) if real else None
+        except OSError as error:
+            if error.errno not in GONE:
+                raise
+            file = None
+        if file is None:
             self.vanished = True
             return True  # Nothing is left out: there is nothing.
+        with file:
+            return self._copy(file, path, room)
+
+    def _copy(self, file: BinaryIO, path: str, room: int | None) -> bool:
+        found = os.fstat(file.fileno())
         goal = self.goal / path
         before = goal.stat() if goal.is_file() else None
         if before and (before.st_size, before.st_mtime_ns) == (found.st_size, found.st_mtime_ns):
@@ -165,13 +175,12 @@ class _Copier:
                 os.unlink(name)
                 os.link(shared, name)
             else:
-                shutil.copyfile(real, name)
+                with open(name, "wb") as copy:
+                    shutil.copyfileobj(file, copy)
                 os.chmod(name, 0o644)
                 os.utime(name, ns=(found.st_atime_ns, found.st_mtime_ns))
                 self.space -= found.st_size
             os.replace(name, goal)
-        except FileNotFoundError:
-            self.vanished = True
         finally:
             Path(name).unlink(missing_ok=True)
         if found.st_nlink > 1:
@@ -209,8 +218,9 @@ def _others(source: Path, published: set[str]) -> list[str]:
         if path.lower().endswith(files.HTML) and not path.startswith(f"{files.VERSIONS}/"):
             try:
                 real = files.inside(source, path)
-                if real and real.is_file() and real.stat().st_size <= LARGEST_MOCK_UP:
-                    listed.update(versions.parts(source, path, real.read_bytes()).found)
+                with files.opened(real) if real else nullcontext() as file:
+                    if file and os.fstat(file.fileno()).st_size <= LARGEST_MOCK_UP:
+                        listed.update(versions.parts(source, path, file.read()).found)
             except OSError:
                 pass  # It has just gone, as `copy` will notice.
     return sorted(listed - published)

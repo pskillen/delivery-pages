@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 from base64 import b64encode
 from functools import cache
 from html import escape
@@ -12,7 +13,7 @@ from typing import Any
 from fastapi import Request, Response
 from fastapi.responses import FileResponse, HTMLResponse
 
-from ..files import MEDIA
+from .. import files
 from . import sealed
 
 # Pictures may come from the text itself (`data:`) or be drawn on the spot (`blob:`). Neither can run anything.
@@ -76,14 +77,20 @@ def _has(request: Request, tag: str) -> bool:
     return tag in request.headers.get("if-none-match", "").replace("W/", "").split(", ")
 
 
-def media(request: Request, file: Path) -> Response:
+def media(request: Request, real: Path) -> Response:
     """A picture or a recording. Parts of it may be asked for, which some browsers insist on."""
-    found = file.stat()
+    file = files.opened(real)
+    found = os.fstat(file.fileno())
     tag = f'"{found.st_mtime_ns:x}-{found.st_size:x}"'
     headers = {"ETag": tag, "Content-Security-Policy": FILE_POLICY}
     if _has(request, tag):
+        file.close()
         return Response(status_code=304, headers=headers)
-    return FileResponse(file, media_type=MEDIA[file.suffix.lower()], headers=headers)
+    # It is sent from the file that was opened, whatever lies at its path by then.
+    kind = files.MEDIA[real.suffix.lower()]
+    response = FileResponse(f"/dev/fd/{file.fileno()}", media_type=kind, headers=headers, stat_result=found)
+    response.opened = file  # It closes when the response goes, sent or not.
+    return response
 
 
 def mock_up(request: Request, html: str) -> Response:

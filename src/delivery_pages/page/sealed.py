@@ -6,8 +6,10 @@ front of the page, because browsers send no cookies with what a sealed frame ask
 """
 
 import base64
+import os
 import re
 from collections.abc import Callable
+from contextlib import nullcontext
 from pathlib import Path, PurePosixPath
 
 from .. import files
@@ -35,7 +37,11 @@ Read = Callable[[str], bytes | None]
 def reader(root: Path) -> Read:
     def read(path: str) -> bytes | None:
         real = files.open_to_readers(root, path, (*files.MEDIA, *files.PARTS))
-        return real.read_bytes() if real and real.is_file() and real.stat().st_size <= LARGEST else None
+        try:
+            with files.opened(real) if real else nullcontext() as file:
+                return file.read() if file and os.fstat(file.fileno()).st_size <= LARGEST else None
+        except OSError:
+            return None
 
     return read
 
