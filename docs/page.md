@@ -104,6 +104,7 @@ become links, because the page loads nothing from anywhere else.
 
 - **Versions.** `delivery doc publish` keeps a copy of each version with its pictures, and the document links to them all. If
   you approved an earlier one, it says so. The page shows the published version, and says when the file has changed since.
+- **Diagrams** too wide to read at the page's width scroll sideways, with a button to see the whole.
 - **Links between files** work, whether or not the other file was published.
 - **Other files**, on the Documents tab, lists the notes, pictures and mock-ups in the delivery's folder that nobody published.
 - **HTML mock-ups** run their scripts in a sealed frame. It can't load anything, read or change the rest of the page, or

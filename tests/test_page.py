@@ -555,7 +555,13 @@ def test_an_awkward_document(garden, tab, width, scheme):
     assert tab.evaluate("document.querySelector('.md img').naturalWidth") == 1
     # Its text is written in 16px.
     scale = diagram.evaluate("(e) => e.getBoundingClientRect().width / e.naturalWidth")
-    assert 0.74 < scale < 1.01
+    assert (0.74 if width < 900 else 0.59) < scale < 1.01
+    whole = tab.get_by_role("button", name="See the whole diagram")
+    assert whole.count() == (width < 900)
+    if whole.count():
+        whole.click()
+        assert tab.evaluate("[document.querySelector('.diagram')].every((e) => e.scrollWidth <= e.clientWidth)")
+        tab.get_by_role("button", name="Make it readable").click()
     assert tab.locator(".toc").evaluate("(e) => e.open") == (width >= 900)
     if width < 900:
         tab.get_by_text("Contents").click()

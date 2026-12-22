@@ -42,6 +42,7 @@ h2 { font-size: 17px; margin: 0 0 8px; }
 .card > p { margin: 0; }
 .note { background: var(--card); border: 1px solid var(--actb); border-left-width: 5px; border-radius: 8px; padding: 9px 12px; margin-top: 10px; font-size: 15px; }
 .btn { display: inline-flex; align-items: center; min-height: 44px; color: var(--link); font-weight: 600; text-decoration: none; }
+[hidden] { display: none !important; }
 
 nav { display: flex; gap: 4px; margin: 14px 0; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; }
 nav a { display: flex; align-items: center; min-width: 0; min-height: 46px; color: var(--mut); border-bottom: 3px solid transparent; text-decoration: none; white-space: nowrap; }
@@ -158,10 +159,13 @@ dd { margin: 0; }
 .md a:not([href]) { color: inherit; }
 .md > :first-child { margin-top: 2px; }
 .md h2 { font-size: 20px; margin: 26px 0 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.md hr + h2 { border: 0; margin-top: 0; padding-top: 0; }
 .md h3 { font-size: 17px; margin: 20px 0 6px; }
 .md :is(h4, h5, h6) { font-size: 16px; margin: 16px 0 4px; }
 .md :is(p, li) { max-width: 72ch; }
 .md :is(ul, ol) { padding-left: 26px; }
+.md li + li { margin-top: 3px; }
+.md p:has(> img, > a > img) { max-width: none; }
 .md li > :is(ul, ol) { margin: 2px 0; }
 .md li:has(> input) { list-style: none; margin-left: -26px; padding: 6px 0 6px 34px; position: relative; }
 .md li:has(> p > input) { list-style: none; margin-left: -26px; padding-left: 34px; position: relative; }
@@ -171,10 +175,12 @@ dd { margin: 0; }
 .md input:checked::before { content: ""; position: absolute; left: 5px; top: 1px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2.5px 2.5px 0; transform: rotate(45deg); }
 .md img { max-width: 100%; height: auto; border-radius: 8px; vertical-align: middle; }
 .md .diagram img { max-width: none; border-radius: 0; }
+.md .diagram.whole img { width: 100% !important; }
 .md :is(audio, video) { max-width: 100%; }
 .tw { overflow-x: auto; margin: 12px 0; }
 .md table { border-collapse: collapse; font-size: 15px; }
 .md :is(td, th) { border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top; min-width: 110px; overflow-wrap: normal; }
+.md .narrow { min-width: 0; white-space: nowrap; }
 .md .right { text-align: right; }
 .md .center { text-align: center; }
 .md th { background: var(--code); }

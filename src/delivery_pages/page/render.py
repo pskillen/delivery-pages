@@ -17,6 +17,7 @@ from urllib.parse import quote
 import nh3
 from markdown_it import MarkdownIt
 from markdown_it.rules_core import StateCore
+from markdown_it.token import Token
 from mdit_py_plugins.footnote import footnote_plugin
 from mdit_py_plugins.front_matter import front_matter_plugin
 from mdit_py_plugins.tasklists import tasklists_plugin
@@ -25,6 +26,7 @@ from .. import files
 
 MEMORY = 1_500_000_000  # Bytes.
 COLOURED = 300_000  # Characters of code in one document. The rest is shown plain.
+NARROW = 12  # Characters. Columns with no more than this in any cell, such as numbers and dates, keep to one line.
 NEAR_THE_TOP = 6  # A first heading within this many blocks is the document's title.
 
 # --- Code ----------------------------------------------------------------------------------------------------------
@@ -111,8 +113,8 @@ ATTRIBUTES = {
 }
 CLASSES = {
     "div": {"tw"},
-    "th": {"right", "center"},
-    "td": {"right", "center"},
+    "th": {"right", "center", "narrow"},
+    "td": {"right", "center", "narrow"},
     "pre": {"mermaid"},
     "ul": {"contains-task-list"},
     "ol": {"contains-task-list"},
@@ -145,6 +147,34 @@ def _slug(text: str) -> str:
     return re.sub(r"[^\w\- ]", "", text.strip().lower()).replace(" ", "-")
 
 
+def _words(inline: Token) -> str:
+    return "".join(t.content for t in inline.children or [] if t.type in ("text", "code_inline", "text_special"))
+
+
+def _columns(state: StateCore) -> None:
+    """Marks the cells of columns that hold only a few characters, so that they leave the room to the others."""
+    columns: list[list[Token]] = []
+    column = 0
+    for n, token in enumerate(state.tokens):
+        if token.type == "table_open":
+            columns = []
+        elif token.type == "tr_open":
+            column = 0
+        elif token.type in ("th_open", "td_open"):
+            if column == len(columns):
+                columns.append([])
+            columns[column].append(token)
+            inline = state.tokens[n + 1]
+            plain = not any(t.type in ("image", "html_inline", "softbreak") for t in inline.children or [])
+            token.meta["short"] = plain and len(_words(inline)) <= NARROW
+            column += 1
+        elif token.type == "table_close":
+            for cells in columns:
+                narrow = all(cell.meta["short"] for cell in cells)
+                for cell in cells:
+                    cell.meta["narrow"] = narrow
+
+
 def _headings(state: StateCore) -> None:
     """Gives every heading a name to link to, and lists them all in `env`."""
     seen: dict[str, int] = {}
@@ -156,7 +186,7 @@ def _headings(state: StateCore) -> None:
         if token.type != "heading_open":
             continue
         inline = state.tokens[n + 1]
-        text = "".join(t.content for t in inline.children or [] if t.type in ("text", "code_inline", "text_special"))
+        text = _words(inline)
         name = _slug(text) or "part"
         count = seen[name] = seen.get(name, -1) + 1
         token.attrSet("id", f"{name}-{count}" if count else name)
@@ -169,6 +199,7 @@ def _reader() -> MarkdownIt:
     md.linkify.set({"fuzzy_link": False, "fuzzy_email": False})  # Otherwise `notes.md` is a site in Moldova.
     md.use(footnote_plugin).use(front_matter_plugin).use(tasklists_plugin)
     md.core.ruler.push("headings", _headings)
+    md.core.ruler.push("columns", _columns)
     md.validateLink = lambda address: True  # `_allowed` judges every address, however it was written.
 
     def fence(self, tokens, i, options, env):
@@ -194,7 +225,8 @@ def _reader() -> MarkdownIt:
     def cell_open(self, tokens, i, options, env):
         """With a class for its alignment, because the page allows no inline styles."""
         side = re.search(r"right|center", str(tokens[i].attrGet("style") or ""))
-        return f"<{tokens[i].tag}" + (f' class="{side[0]}"' if side else "") + ">"
+        classes = [*([side[0]] if side else []), *(["narrow"] if tokens[i].meta.get("narrow") else [])]
+        return f"<{tokens[i].tag}" + (f' class="{" ".join(classes)}"' if classes else "") + ">"
 
     def html(self, tokens, i, options, env):
         return _only_known_tags(tokens[i].content)

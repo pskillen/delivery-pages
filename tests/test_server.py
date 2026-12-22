@@ -453,7 +453,7 @@ def test_markdown(client, garden):
         "```python\ndef f(): return 1\n```\n\n```nonsense\na < b\n```\n\nSee https://a.example/b.\n",
     )
     for part in (
-        '<h1 id="beds">Beds</h1>', '<td class="right">2</td>', "<td>1<br>2</td>", "<li>one</li>",
+        '<h1 id="beds">Beds</h1>', '<td class="right narrow">2</td>', "<td>1<br>2</td>", "<li>one</li>",
         "<code>x &lt; y</code>",
         "<s>old</s>", '<a href="#fn1" id="fnref1"', '<li id="fn1"', '<span class="c-key">def</span>', "a &lt; b",
         '<a href="https://a.example/b" rel="noopener noreferrer">https://a.example/b</a>.',
@@ -513,7 +513,7 @@ def test_nothing_in_markdown_can_act(client, garden, text):
     for tag in re.findall(r"<[a-z][^>]*>", body, re.IGNORECASE):
         bare = re.sub(r'"[^"]*"', '""', tag)
         assert not re.search(r"\s(on\w+|style|srcset)\b", bare), tag
-        assert not re.search(r'class="(?!md|tw|mermaid|title|toc|card|foot|")', tag), tag
+        assert not re.search(r'class="(?!md|narrow|tw|mermaid|title|toc|card|foot|")', tag), tag
     assert not re.search(r'href="(?!https?:|#|\.\./)', body)
     assert not re.search(r'src="(?!\.\./files/)', body)
 

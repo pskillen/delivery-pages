@@ -3,7 +3,8 @@
 import { h } from "./dom.js";
 
 const PATIENCE = 15_000; // For one diagram.
-const SMALLEST = 0.75; // Diagrams are written in 16px, so their text never gets under 12px. Wider ones scroll.
+// Diagrams are written in 16px, so on a phone their text never gets under 12px. Wider ones scroll.
+const SMALLEST = innerWidth >= 900 ? 0.6 : 0.75;
 
 const contents = document.querySelector(".toc");
 if (contents) contents.open = innerWidth >= 900;
@@ -46,7 +47,17 @@ function picture(text, { svg, width }) {
   const src = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
   const img = h("img", { src, alt: `Diagram: ${text.slice(0, 500)}`, onload: () => URL.revokeObjectURL(src) });
   img.style.width = `max(min(100%, ${width}px), ${width * SMALLEST}px)`;
-  return h("div", { class: "tw diagram", tabindex: "0" }, img);
+  const room = h("div", { class: "tw diagram", tabindex: "0" }, img);
+  const size = h("button", { type: "button", class: "btn", hidden: true });
+  const say = () => (size.textContent = room.classList.contains("whole") ? "Make it readable" : "See the whole diagram");
+  size.onclick = () => {
+    room.classList.toggle("whole");
+    say();
+  };
+  say();
+  // Only one too wide for its place has two sizes.
+  new ResizeObserver(() => (size.hidden = !room.classList.contains("whole") && room.scrollWidth <= room.clientWidth)).observe(room);
+  return h("div", {}, size, room);
 }
 
 let round = 0;
