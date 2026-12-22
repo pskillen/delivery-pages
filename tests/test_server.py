@@ -88,6 +88,20 @@ def test_without_patterns_it_shows_the_repo_it_is_started_in(repo, delivery, mon
     assert [d["title"] for d in data(client, "")["deliveries"]] == ["Dig a pond"]
 
 
+def test_brackets_in_the_name_of_a_folder(tmp_path, monkeypatch):
+    root = tmp_path / "my[1]code"
+    put(root, invented.garden())
+    monkeypatch.setenv("HOME", str(root))
+    for start, given in (
+        (root / "allotment", {}),
+        (root, {"records": ("*/tmp/*",)}),
+        (tmp_path, {"records": ("~/*/tmp/*",)}),
+    ):
+        app = server.create(Settings(state=str(tmp_path / "state"), **given), start)
+        found = data(TestClient(app, base_url="http://localhost"), "")["deliveries"]
+        assert [d["delivery"] for d in found] == ["herb-garden"], given
+
+
 def test_a_broken_record_keeps_its_last_good_version(client, garden):
     good = garden.read_text()
     assert data(client)["problems"] == []

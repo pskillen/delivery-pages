@@ -43,7 +43,11 @@ def checked_pattern(pattern: str, base: Path) -> str:
     """`pattern` in full. It may name record files, or the folders that hold them."""
     if "**" in pattern:
         raise store.Refused(f"`**` in {pattern} would search whole folder trees. Use one `*` for each folder level")
-    path = base / Path(pattern).expanduser()
+    # Only what was typed is a pattern. The folders it starts from may have any name, brackets included.
+    first, slash, rest = pattern.partition("/")
+    if first.startswith("~"):
+        pattern = glob.escape(os.path.expanduser(first)) + slash + rest
+    path = Path(glob.escape(str(base))) / pattern
     return str(path if path.name == RECORD_NAME else path / RECORD_NAME)
 
 

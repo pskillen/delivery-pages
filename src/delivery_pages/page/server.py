@@ -1,5 +1,6 @@
 """The web server. It has no login, writes nothing but when you last looked, and sends only relative addresses."""
 
+import glob
 import hashlib
 import json
 import logging
@@ -35,7 +36,7 @@ log = logging.getLogger(__name__)
 
 
 def create(settings: Settings, cwd: Path) -> FastAPI:
-    patterns = settings.records or (str(repo_root(cwd) / settings.folder / "*"),)
+    patterns = settings.records or (glob.escape(str(repo_root(cwd) / settings.folder)) + "/*",)
     records = Records((checked_pattern(p, cwd) for p in patterns), view.trial)
     looked = Looked(Path(settings.state).expanduser())
     hosts = {h.lower() for h in (*THIS_MACHINE, *settings.allowed_hosts)}
