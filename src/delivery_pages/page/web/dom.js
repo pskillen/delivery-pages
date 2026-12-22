@@ -12,7 +12,7 @@ export function h(tag, attributes, ...children) {
   return element;
 }
 
-const HANDLERS = ["onclick", "oninput", "onsubmit"];
+const HANDLERS = ["onclick", "onchange", "oninput", "onsubmit"];
 
 /**
  * Makes what is in `old` like what is in `fresh`, keeping the elements that are there. So the focus, what is being typed

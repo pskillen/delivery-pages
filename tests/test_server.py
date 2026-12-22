@@ -284,6 +284,29 @@ def test_the_facts_come_from_the_model(client, garden):
     assert "path" not in shown["docs"][0]
 
 
+FAR_BEHIND = (("b", "p", "B", "todo", "a"), ("c", "p", "C", "todo", "b"))
+
+
+@pytest.mark.parametrize(
+    ("steps", "held"),
+    [
+        ([invented.step("a", "p", "A", "parked"), invented.step("b", "p", "B", after="a")], True),
+        ([invented.step("a", "p", "A", "blocked"), invented.step("b", "p", "B", after="a")], True),
+        ([invented.step("a", "p", "A", "blocked"), *(invented.step(*s) for s in FAR_BEHIND)], True),
+        ([invented.build("a", "p", "A", "done active todo", hold="parked")], True),
+        ([invented.step("a", "p", "A", "parked"), invented.step("b", "p", "B")], False),
+        ([invented.step("a", "p", "A", "dropped"), invented.step("b", "p", "B", after="a")], False),
+        ([invented.step("a", "p", "A", "parked"), invented.step("b", "p", "B", "active")], False),
+        ([invented.step("a", "p", "A", "done")], False),
+        ([], False),
+    ],
+)
+def test_on_hold_means_that_nothing_can_go_on(client, garden, steps, held):
+    put(garden.parents[3], invented.record("shed", "Paint the shed", [invented.phase("p", "P")], steps))
+    shown = next(d for d in data(client, "")["deliveries"] if d["delivery"] == "shed")
+    assert shown["on_hold"] is held
+
+
 @pytest.mark.parametrize(
     ("steps", "status"),
     [

@@ -193,8 +193,9 @@ the address.
   404 for any other.
 - **A page stored on a phone** is replaced the next time it is opened with a signal.
 - **An open page notices**, because `data.json` says which version the server has (`page`). It then reloads itself and shows the
-  same place. It doesn't while you are testing, have a drawer open, have selected text, or have typed something that isn't
-  saved. Then a line with a **Reload** button says that there is a new version, and the page reloads itself when you are done.
+  same place. It doesn't while you are testing, have a drawer open, are in one of the lists on home, have selected text, or have
+  typed something that isn't saved. Then a line with a **Reload** button says that there is a new version, and the page reloads
+  itself when you are done.
   Unsent answers and what you typed on the testing screens are still there afterwards. If the browser can't store them, the
   button waits until your answers are sent.
 - **It tries once for each version.** If something in between keeps sending the old page, the line stays.
@@ -202,8 +203,13 @@ the address.
 
 ## What it shows
 
-- **Home** lists every delivery by repo: those that need you, those being worked on, and finished ones. A delivery's address is
-  `<repo>/<slug>/`. If two records claim the same address, the page shows the one changed last and says so.
+- **Home** lists every delivery, with when its record last changed. **Group by** puts them under how they stand, under their repo
+  or in one list, and **Sort by** puts the last updated or the names from A to Z first. Finished ones always come last. The
+  browser remembers your choice on that device.
+- **How a delivery stands** on home: *Needs you* has an open ask, and *On hold* means that all that is left is parked, blocked or
+  waiting on such a step. Any other that isn't finished is under *Working*.
+- **A delivery's address** is `<repo>/<slug>/`. If two records claim the same address, the page shows the one changed last and says
+  so.
 - **The diagram** draws itself from the record. Phases run from top to bottom, and those that can run at the same time share a
   row. Finished and far-off phases are folded, and so are more than three finished steps in a phase under way. An arrow that
   would pass over a row runs down the side. An arrow that others already imply is left out.
