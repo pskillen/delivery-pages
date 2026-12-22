@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from . import yamltext
+from . import results, yamltext
 from .model import Delivery
 from .rules import problems
 
@@ -40,6 +40,10 @@ class Broken(Refused):
         self.problems = problems
 
 
+def now_in_seconds() -> str:
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%MZ")
 
@@ -49,10 +53,13 @@ def read(path: Path) -> Delivery:
     return Delivery.load(_checked(path, _read_text(path)))
 
 
-def update(path: Path, change: Change, before_writing: Callable[[Data], None] = lambda data: None) -> str:
+def update(
+    path: Path, change: Change, before_writing: Callable[[Data], None] = lambda data: None, stamp: bool = True
+) -> str:
     """Applies `change` to the record and returns the line it reports.
 
     `before_writing` is given the new data once it is known to be good. If it fails, the record stays as it was.
+    Without `stamp` the record's `updated` stays: that says when an agent last did something.
     """
     path = path.resolve()  # Replace the file a link points to, not the link.
     with _writing(path):
@@ -62,8 +69,9 @@ def update(path: Path, change: Change, before_writing: Callable[[Data], None] = 
         said = change(data)
         if data == before:
             before_writing(data)
-            return said
-        data["updated"] = now()
+            return _with_results(said, path, data)
+        if stamp:
+            data["updated"] = now()
         _refuse_problems(data)
         try:
             new = yamltext.edit(text, data)
@@ -74,6 +82,15 @@ def update(path: Path, change: Change, before_writing: Callable[[Data], None] = 
             ) from error
         before_writing(data)
         _swap(path, new, text)
+        return _with_results(said, path, data)
+
+
+def _with_results(said: str, path: Path, data: Data) -> str:
+    """Brings the file with test results up to date. If that fails the change stands, and the report says so."""
+    try:
+        results.keep(path, Delivery.load(data))
+    except Exception as error:  # Whatever it is, the change has been made.
+        return f"{said}. WARNING: the record is up to date, but {error}"
     return said
 
 

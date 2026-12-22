@@ -29,6 +29,17 @@ DID = (*STAGES, "research", "design")
 
 OPEN, ANSWERED, WITHDRAWN = ASK_STATES = ("open", "answered", "withdrawn")
 
+# Guided asks: those with questions. A question without a type is yes or no, or a pick if it has choices.
+RESULTS_NAME = "test-results.md"
+YES, NO = YES_NO = ("yes", "no")
+NUMBER, TEXT, OK = QUESTION_TYPES = ("number", "text", "ok")
+YES_OR_NO, PICK = "yes-no", "pick"
+SKIPPED, UNSURE = MISSED = ("skipped", "unsure")
+PAGE, AGENT = ANSWERED_BY = ("page", "agent")
+SOMETHING_ELSE = "Something else"  # What a pick always offers on top.
+MOST_ROWS = 6
+PICKS = (2, 6)  # The fewest and the most choices.
+
 DOC_KINDS = (
     "plan",
     "design",
@@ -60,6 +71,19 @@ LIMITS = {
     ("ask", "recommend"): 100,
     ("ask", "why"): 200,
     ("ask", "answer"): 200,
+    ("ask", "setup"): 300,
+    ("question", "text"): 200,
+    ("question", "row"): 24,
+    ("question", "pick"): 40,
+    ("question", "expect"): 60,
+    ("question", "suggest"): 60,
+    ("question", "unit"): 12,
+    ("revision", "id"): 40,
+    ("revision", "title"): 60,
+    ("revision", "on"): 40,
+    ("revision", "look"): 100,
+    ("answer", "value"): 200,
+    ("answer", "note"): 500,
     ("doc", "title"): 60,
     ("update", "text"): 140,
 }

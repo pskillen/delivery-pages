@@ -19,8 +19,8 @@ from ruamel.yaml.nodes import MappingNode, Node, ScalarNode
 from ruamel.yaml.resolver import VersionedResolver
 
 # How new parts are laid out. Lists named here take a line per item, and the items of ONE_LINERS take one line each.
-BLOCK_LISTS = ("phases", "steps", "asks", "docs", "updates", "runs", "prs")
-ONE_LINERS = ("updates", "runs")
+BLOCK_LISTS = ("phases", "steps", "asks", "docs", "updates", "runs", "prs", "revisions", "questions", "answers")
+ONE_LINERS = ("updates", "runs", "revisions", "questions", "answers")
 
 
 class Unreadable(Exception):
@@ -209,8 +209,10 @@ def _end(node: Node, text: str) -> int:
 
 
 def _identity(place: int, item: Any) -> Any:
-    """What makes an item the same one before and after: its id or session, itself if it is text, or its place."""
+    """What makes an item the same one before and after: its id, session or question, or its place. Text is itself."""
     if isinstance(item, dict):
+        if "q" in item:
+            return tuple(str(item.get(name)) for name in ("ask", "q", "row", "revision"))
         return item.get("id") or item.get("session") or place
     return item
 

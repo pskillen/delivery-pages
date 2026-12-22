@@ -121,6 +121,19 @@ LIMITS = [  # As promised in docs/record.md, and written out so that a changed l
     ("ask", "recommend", 100),
     ("ask", "why", 200),
     ("ask", "answer", 200),
+    ("ask", "setup", 300),
+    ("question", "text", 200),
+    ("question", "row", 24),
+    ("question", "pick", 40),
+    ("question", "expect", 60),
+    ("question", "suggest", 60),
+    ("question", "unit", 12),
+    ("revision", "id", 40),
+    ("revision", "title", 60),
+    ("revision", "on", 40),
+    ("revision", "look", 100),
+    ("answer", "value", 200),
+    ("answer", "note", 500),
     ("doc", "title", 60),
     ("update", "text", 140),
 ]
@@ -130,7 +143,40 @@ def test_no_limit_is_untested():
     assert len(w.LIMITS) == len(LIMITS)
 
 
-@pytest.mark.parametrize(("kind", "field", "limit"), LIMITS)
+GUIDED = [limit for limit in LIMITS if limit[0] in ("question", "revision", "answer") or limit[1] == "setup"]
+
+
+@pytest.mark.parametrize(("kind", "field", "limit"), GUIDED)
+def test_every_limited_text_of_a_guided_ask(garden, kind, field, limit):
+    kinds = {"unit": {"type": "number"}, "pick": {"pick": ["Red", "Green"]}, "row": {"rows": ["Front"]}}
+    question = {"id": "q1", "text": "Lit?"} | kinds.get(field, {"type": "text"})
+    garden["revisions"] = [{"id": "2.0", "title": "Lights", "on": "The shed", "look": "On the door"}]
+    garden["asks"][0] |= {"questions": [question], "setup": "Switch it on", "revision": "2.0"}
+    at = {"at": "2030-04-01T09:30:05Z", "by": "page"}
+    garden["answers"] = []
+
+    def put(length):
+        text = "x" * length
+        if field in ("pick", "row"):
+            question[{"pick": "pick", "row": "rows"}[field]][0] = text
+        elif (kind, field) == ("answer", "value"):
+            garden["asks"][0]["questions"].append({"id": "q2", "text": "More?"})
+            garden["answers"] = [{"ask": "herbs", "q": "q1", "revision": "2.0", "value": text} | at]
+        elif kind == "answer":
+            garden["answers"] = [{"revision": "2.0", "note": text} | at]
+        else:
+            {"ask": garden["asks"][0], "question": question, "revision": garden["revisions"][0]}[kind][field] = text
+            if (kind, field) == ("revision", "id"):
+                garden["asks"][0]["revision"] = text
+
+    put(limit)
+    assert problems(garden) == []
+    garden["asks"][0]["questions"] = garden["asks"][0]["questions"][:1]
+    put(limit + 1)
+    assert f"`{field}` is {limit + 1} characters and the limit is {limit}" in only_problem(garden)
+
+
+@pytest.mark.parametrize(("kind", "field", "limit"), [limit for limit in LIMITS if limit not in GUIDED])
 def test_every_limited_text(garden, kind, field, limit):
     step(garden, "survey").update({"status": "blocked", "blocked-by": "Rain", "outcome": "Clay"})
     step(garden, "layout")["failure"] = "Shade"

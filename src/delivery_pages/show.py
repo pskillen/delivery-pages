@@ -4,7 +4,9 @@ import re
 from collections.abc import Iterator
 from urllib.parse import quote
 
+from . import guided
 from . import words as w
+from .guided import Tests
 from .model import Ask, Delivery, Doc, Step, status_from_stages
 
 LABELS = {
@@ -54,9 +56,11 @@ def text(delivery: Delivery, everything: bool = False) -> str:
 def _text_lines(d: Delivery, everything: bool) -> Iterator[str]:
     state = f"finished {d.finished}" if d.finished else f"updated {d.updated or 'unknown'}"
     yield f"{d.repo}/{d.delivery}: {d.title} ({state})"
+    tests = Tests(d)
+    yield from _unread(tests)
     for ask in d.open_asks:
         extra = f" (recommend: {ask.recommend})" if ask.recommend else ""
-        yield f"NEEDS YOU {ask.id}: {ask.text}{extra}"
+        yield f"NEEDS YOU {ask.id}: {ask.text}{extra or _progress(tests, ask)}"
     for step in d.now:
         yield f"NOW {step.id}: {step.title}" + (f" [{doing}]" if (doing := _doing(step)) else "")
     for step in d.next:
@@ -77,6 +81,24 @@ def _text_lines(d: Delivery, everything: bool) -> Iterator[str]:
     if everything:
         for doc in d.docs:
             yield f"doc {doc.id} ({doc.kind}): {doc.path} [version {doc.version}, {doc.state}]"
+
+
+def _unread(tests: Tests) -> Iterator[str]:
+    for item in tests.unread():
+        if isinstance(item, Ask):
+            what = f"{item.id}: {tests.summary(item, item.revision)}"
+        else:
+            what = "noticed" + (f" on {item.revision}" if item.revision else "")
+        yield f"RESULTS {what}, not read yet (delivery results)"
+
+
+def _progress(tests: Tests, ask: Ask) -> str:
+    """How far the owner has got with a guided ask."""
+    if not ask.questions:
+        return ""
+    asked = tests.asked(ask)
+    done = sum(tests.now(ask, row) is not None for row in asked)
+    return f" ({f'on {ask.revision}, ' if ask.revision else ''}{done} of {len(asked)} answered)"
 
 
 def _details(step: Step) -> Iterator[str]:
@@ -174,6 +196,24 @@ def _markdown_ask(d: Delivery, ask: Ask, number: int) -> Iterator[str]:
         yield f"   - Why: {_safe(ask.why)}"
     if ask.doc:
         yield f"   - Read: {_link(next(doc for doc in d.docs if doc.id == ask.doc))}"
+    if ask.questions:
+        tests = Tests(d)
+        yield f"   - Questions{_safe(_progress(tests, ask))}"
+        if ask.setup:
+            yield f"   - First: {_safe(ask.setup)}"
+        for question in ask.questions:
+            rows = [row for row in guided.rows_of(question) if tests.is_asked(ask, row)]
+            if rows:
+                yield f"   - {_safe(question.text)}" + "".join(_markdown_row(tests, ask, row) for row in rows)
+
+
+def _markdown_row(tests: Tests, ask: Ask, row: guided.Row) -> str:
+    name = f" {_safe(row.name)}:" if row.name else ""
+    answer = tests.now(ask, row)
+    if not answer:
+        return f"{name} no answer yet." if name else ""
+    note = f" ({_safe(answer.note)})" if answer.note else ""
+    return f"{name} **{_safe(guided.said(row.question, answer))}**{note}."
 
 
 def _markdown_step(d: Delivery, step: Step) -> Iterator[str]:

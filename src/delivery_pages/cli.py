@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from importlib.metadata import version
 from pathlib import Path, PurePosixPath
 
-from . import changes, files, find, show, store, versions
+from . import changes, changes_guided, files, find, questions, results, show, store, versions
 from . import words as w
 from .rules import ID
 from .settings import Settings
@@ -47,6 +47,34 @@ it has none; never one name for two agents.
 If a new agent takes over an active stage, start the stage again with its --session.
 """
 
+
+QUESTIONS_HELP = """\
+--questions makes a guided ask: a few small questions, which the owner can answer on the page. One line for each:
+  Do the lights come on?                           yes or no, and yes is expected
+  Does the gate stick? (expect no)
+  Does it open? [Front, Back]                      an answer for each of up to six
+  How many are lit? (number 0 to 60, expect 1 or more)
+  How loud is it? (number dB, suggest near 40)
+  What colour is it? (pick: Red, Green; expect Red)
+  What does the label say? (text)
+  Merge PR 12 into main? (ok)                      permission, and nothing else is
+
+An (ok) is only for a merge, push, release or deployment, and names it and its target.
+
+  delivery ask lights "Try the lights" --phase beds --revision 2.1.0 --questions - <<'Q'
+  Do the lights come on? [Front, Back]
+  How many are lit? (number, expect 1 or more)
+  Q
+"""
+
+ANSWER_HELP = """\
+a guided ask takes one or more answers:
+  delivery answer lights q1.front=yes q1.back=no --note "Only after a minute"
+  delivery answer lights q2=7 rest=expected        or rest=skipped, rest=unsure
+  delivery answer lights q2=skipped                or q2=unsure
+
+`rest` stands for every question that has no answer yet, but never for an (ok).
+"""
 
 SERVE_HELP = """\
 Show every delivery on a read-only web page that keeps itself up to date.
@@ -93,6 +121,45 @@ def _edit(args: argparse.Namespace) -> str:
     if all(value is None for name, value in _given(args).items() if name != "name"):
         raise Refused("say what to change. See --help for the options")
     return _change(args)
+
+
+def _ask(args: argparse.Namespace) -> str:
+    given = _given(args)
+    source = given.pop("questions")
+    if source is None:
+        for name in ("setup", "revision"):
+            if given.pop(name):
+                raise Refused(f"--{name} is for an ask with --questions")
+        return store.update(_record(args), lambda data: changes.ask(data, **given))
+    asked = questions.read(_read_questions(source))
+    return store.update(_record(args), lambda data: changes_guided.ask(data, questions=asked, **given))
+
+
+def _read_questions(source: str) -> str:
+    try:
+        content = sys.stdin.buffer.read() if source == "-" else Path(source).read_bytes()
+        return content.decode("utf-8-sig")
+    except OSError as error:
+        raise Refused(f"can't read the questions in {source}: {error.strerror}. Use - to type them in") from error
+    except UnicodeDecodeError as error:
+        raise Refused("the questions aren't UTF-8 text") from error
+
+
+def _results(args: argparse.Namespace) -> str:
+    path = _record(args)
+    if args.read:
+        if args.revision or args.compare:
+            raise Refused("--read marks everything as read, so it stands alone")
+        return store.update(path, changes_guided.read_results)
+    delivery = store.read(path)
+    if args.compare:
+        if args.revision:
+            raise Refused("--compare shows every revision, so leave out --revision")
+        return results.compared(delivery)
+    if args.revision and all(r.id != args.revision for r in delivery.revisions):
+        known = ", ".join(r.id for r in delivery.revisions) or "none yet"
+        raise Refused(f"there is no revision called {args.revision}. Known: {known}")
+    return results.text(delivery, args.revision).rstrip("\n")
 
 
 def _new(args: argparse.Namespace) -> str:
@@ -378,7 +445,8 @@ def _step_arguments(step: _Commands) -> None:
 
 
 def _ask_arguments(top: _Commands) -> None:
-    p = top.change("ask", changes.ask, "ask the owner something. Makes an owner step unless --step names one")
+    p = top.add("ask", "ask the owner something. Makes an owner step unless --step names one", epilog=QUESTIONS_HELP)
+    p.set_defaults(run=_ask)
     p.add_argument("name", metavar="id")
     p.add_argument("text", help="the question, or what to try")
     p.add_argument("--recommend", help="your suggested answer")
@@ -388,9 +456,40 @@ def _ask_arguments(top: _Commands) -> None:
     p.add_argument("--phase", help="for a new step (default: the only active phase)")
     p.add_argument("--title", help="for a new step (default: the question)")
     p.add_argument("--after", type=_ids, metavar="STEP,STEP", help="for a new step: what it waits on")
-    p = top.change("answer", changes.answer, "record the owner's answer. The last answer finishes the step")
+    p.add_argument(
+        "--questions", metavar="FILE", help="a question on each line, or - to read them from here. See below"
+    )
+    p.add_argument("--revision", metavar="ID", help="with --questions: what they are about. Add it first")
+    p.add_argument("--setup", help="with --questions: what to do before starting")
+    p = top.change(
+        "answer",
+        changes_guided.answer,
+        "record the owner's answer. The last answer finishes the step",
+        epilog=ANSWER_HELP,
+    )
     p.add_argument("name", metavar="id")
-    p.add_argument("text")
+    p.add_argument("given", metavar="text", nargs="+", help="the answer, or <question>=<answer> for a guided ask")
+    p.add_argument("--note", help="what the owner said about that one answer")
+    p.add_argument("--noticed", metavar="TEXT", help="something the owner noticed that no question asked")
+    p.add_argument("--revision", metavar="ID", help="what the owner had, if not what the ask is about")
+    p.add_argument("--ok-in-chat", action="store_true", help="the owner said yes in chat to exactly what an (ok) asks")
+
+    p = top.add("results", "print the answers to guided asks, as in test-results.md")
+    p.add_argument("--read", action="store_true", help="say that you have read them. The page tells the owner")
+    p.add_argument("--revision", metavar="ID", help="the answers on another revision")
+    p.add_argument("--compare", action="store_true", help="every answer on every revision")
+    p.set_defaults(run=_results)
+
+    p = top.change(
+        "revision", changes_guided.revision, "add something to test, such as a release, or ask again about it"
+    )
+    p.add_argument("name", metavar="id", help="what it shows of itself, such as 2.1.0 or a commit")
+    p.add_argument("title", nargs="?", help="what is new in it (needed the first time)")
+    p.add_argument("--on", metavar="DEVICE", help="what it runs on")
+    p.add_argument("--look", metavar="PLACE", help="where the owner can see its id")
+    p.add_argument("--retest", type=_ids, default=[], metavar="ASK,ASK", help="ask again whatever wasn't fine in these")
+    p.add_argument("--also", type=_ids, default=[], metavar="ASK.Q1", help="with --retest: ask these again too")
+    p.add_argument("--all", dest="everything", action="store_true", help="with --retest: ask everything again")
     top.change("withdraw", changes.withdraw, "close an ask that no longer matters").add_argument("name", metavar="id")
 
 

@@ -8,7 +8,8 @@ from collections.abc import Sequence
 from typing import Any
 
 from . import words as w
-from .model import status_of
+from .guided import Tests, part_of
+from .model import Ask, status_of
 from .store import Refused, now
 
 Data = dict[str, Any]
@@ -134,9 +135,14 @@ def step_remove(data: Data, name: str, everything: bool = False) -> str:
     names = [f"{section[:-1]} {i['id']}" for section, items in attached.items() for i in items]
     if names and not everything:
         raise Refused(f"step {name} has {', '.join(names)}. Add --all to remove them from the record too")
+    gone = {ask["id"] for ask in attached["asks"]}
+    if unread := [a.id for a in Tests(part_of(data)).unread() if isinstance(a, Ask) and a.id in gone]:
+        raise Refused(f"nobody has read the results of {', '.join(unread)}. Run `delivery results` first")
     for section, items in attached.items():
         for item in items:
             _remove(data, section, item["id"])
+    if any(a.get("ask") in gone for a in data.get("answers", [])):
+        data["answers"] = [a for a in data["answers"] if a.get("ask") not in gone]
     _remove(data, "steps", name)
     return f"step {name} removed" + (f", with {', '.join(names)}" if names else "")
 
@@ -343,7 +349,9 @@ def ask(
     recommend: str | None = None,
     why: str | None = None,
     doc: str | None = None,
+    **guided: Any,
 ) -> str:
+    """`guided` holds the other fields of an ask with questions."""
     _open(data)
     if step is None:
         step = name
@@ -358,12 +366,16 @@ def ask(
         raise Refused("--phase, --title and --after describe a new owner step, so they don't go with --step")
     owner = _find(data, "steps", step)
     made = _fields(id=name, step=step, text=text, recommend=recommend, why=why, doc=doc, state=w.OPEN, asked=now())
-    data.setdefault("asks", []).append(made)
+    data.setdefault("asks", []).append(made | _fields(**guided))
     if owner["kind"] == "owner":
-        owner["status"] = w.NEEDS_YOU
-        owner.pop("blocked-by", None)
-        _touch(owner)
+        _turn_blue(owner)
     return f"ask {name} is open on step {step}"
+
+
+def _turn_blue(owner: Data) -> None:
+    owner["status"] = w.NEEDS_YOU
+    owner.pop("blocked-by", None)
+    _touch(owner)
 
 
 def _only_phase(data: Data) -> str:
@@ -392,12 +404,18 @@ def _close(data: Data, name: str, state: str, text: str | None) -> str:
     if text is not None:
         item["answer"] = text
     item["closed"] = now()
+    owner = _settle(data, item)
+    return f"ask {name} {state}. Step {owner['id']} is {owner['status']}"
+
+
+def _settle(data: Data, item: Data) -> Data:
+    """The step of an ask that has just closed. It is no longer blue, unless it has another open ask."""
     owner = _find(data, "steps", item["step"])
     states = [a["state"] for a in data["asks"] if a["step"] == owner["id"]]
     if w.OPEN not in states:
         owner["status"] = w.DONE if w.ANSWERED in states else w.TODO
         _touch(owner)
-    return f"ask {name} {state}. Step {owner['id']} is {owner['status']}"
+    return owner
 
 
 # --- Documents and updates ---------------------------------------------------------------------------------------
