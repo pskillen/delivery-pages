@@ -106,8 +106,9 @@ location /notes/herb-garden/ {
 The page shows Markdown with tables, checklists, footnotes, coloured code, pictures, recordings and Mermaid diagrams, and
 plain text, YAML, JSON, CSV and logs as they are. Checklists are only for looking at. HTML inside Markdown works if it is
 harmless, such as `<details>`. Other tags go and leave their text, and scripts, styles, drop-down lists and `<svg>` go with
-all that is in them. A word such as `<slug>` stays as text, and so does a bare `<time>` that nothing closes. Pictures from
-other sites become links, because the page loads nothing from anywhere else.
+all that is in them. Words in brackets, such as `<slug>` or `<base branch>`, stay as text. So does a tag that is only half
+there, such as a `<p>` that nothing closes, unless it has an attribute with a `=` or is a `<br>`, `<hr>` or `<wbr>`. Pictures
+from other sites become links, because the page loads nothing from anywhere else.
 
 - **Versions.** `delivery doc publish` keeps a copy of each version with its pictures, and the document links to them all. If
   you approved an earlier one, it says so. The page shows the published version, and says when the file has changed since.

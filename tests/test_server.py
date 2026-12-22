@@ -10,6 +10,7 @@ import sys
 import threading
 import time
 from datetime import UTC, datetime, timedelta
+from html import escape
 from pathlib import Path
 
 import invented
@@ -560,6 +561,30 @@ def test_html_that_the_page_does_not_allow_leaves_its_text(client, garden, text,
     assert shown in html
     assert "\ncode" not in html
     assert not re.search(r"&lt;(/|\w+ )|\bin\b", html)
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "<base branch>", "<main checkout>", "<time zone>", "<data dir>", "<object id>", "<menu item>",
+        "<label or 5 MHz>", "<head>", "<body>", "<html>", "<option>", "<li>", "<p>", "<td>", "<col>", "<thead>",
+        "<br tag>", "</div>", "</p>", "<title or name>", "<a href>", "<input>", "<time when x = 5>", "<option/>",
+        "<script>", "<select or type>",
+    ],
+)  # fmt: skip
+def test_words_that_are_also_names_of_html_are_shown(client, garden, words):
+    html = article(show(client, garden, f"Run it with {words} here.\n\nOr {words}\n\n{words}\n\nThe end"))
+    shown = escape(words)
+    assert f"Run it with {shown} here." in html
+    assert html.count(shown) == 3
+    assert "The end" in html
+
+
+def test_a_tag_that_is_clearly_one_is_not_shown(client, garden):
+    text = "a<br>b<br/>c</br>d<hr>e<wbr>f\n\n<font color=red>g <basefont size = '3'>h <p align=center>i"
+    html = article(show(client, garden, text))
+    assert "&lt;" not in html
+    assert re.sub(r"<[^>]*>|\s", "", html).endswith("abcdefghi")
 
 
 def test_links_between_notes(client, garden):

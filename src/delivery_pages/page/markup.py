@@ -1,7 +1,8 @@
 """Decides what becomes of the HTML that people write in Markdown, before a sanitiser makes sure that it is harmless.
 
 Tags that the page allows stay. Other tags of HTML go and leave their text. Whatever else stands in angle brackets, such
-as `<name>` in a sentence, was meant to be read.
+as `<name>` or `<base branch>` in a sentence, was meant to be read. In doubt it is shown, because a tag too many on the
+page does less harm than a word that is missing.
 """
 
 import re
@@ -25,11 +26,7 @@ ELEMENTS = {
     "strike", "strong", "style", "sub", "summary", "sup", "svg", "table", "tbody", "td", "template", "textarea",
     "tfoot", "th", "thead", "time", "title", "tr", "track", "tt", "u", "ul", "var", "video", "wbr", "xmp",
 }  # fmt: skip
-# These are complete without attributes or an end. Any other tag that has neither is a word in brackets.
-COMPLETE = {
-    "body", "br", "caption", "col", "colgroup", "dd", "dt", "head", "hr", "html", "li", "optgroup", "option", "p",
-    "rb", "rp", "rt", "rtc", "tbody", "td", "tfoot", "th", "thead", "tr", "wbr",
-}  # fmt: skip
+NEVER_ENDED = {"br", "hr", "wbr"}  # Of the tags without an end, those that people write without attributes.
 # A browser shows none of their text.
 UNSEEN = {"datalist", "script", "select", "style", "svg", "template", "title"}
 CODE = ("script", "style")  # Nothing in them is a tag, except their own end.
@@ -52,8 +49,9 @@ OTHERWISE = {"dir": "ul", "menu": "ul"} | dict.fromkeys(
 )
 APART = {"button", "label", "legend", "option", "output", "textarea"}  # Their text must not run into what is beside it.
 
-PIECE = re.compile(r"""<!--.*?-->|<(/?)([a-zA-Z][^\s>/]*)(?:"[^"]*"|'[^']*'|[^'"<>])*>|<""", re.DOTALL)
-BARE = re.compile(r"<[^\s>/]+\s*/?>")
+PIECE = re.compile(r"""<!--.*?-->|<(/?)([a-zA-Z][^\s>/<"']*+)(?:"[^"]*"|'[^']*'|[^'"<>])*>|<""", re.DOTALL)
+BARE = re.compile(r"</?[^\s>/]+\s*/?>")
+ATTRIBUTE = re.compile(r"""\s[a-z][\w:.-]*(?:=|\s+=\s*["'])""", re.IGNORECASE)
 SOURCE = re.compile(r"\ssrc\s*=", re.IGNORECASE)
 CHECKBOX = re.compile(r"""\stype\s*=\s*["']?checkbox\b""", re.IGNORECASE)
 
@@ -74,9 +72,9 @@ def tidy(leaves: list[Token], allowed: set[str]) -> None:
             return ""
         if name not in ELEMENTS:
             return "" if name and n < formula else escape(piece[0], quote=False)
+        if n not in ends and n not in closing and not _stands_alone(piece):
+            return escape(piece[0], quote=False)
         if not piece[1]:
-            if n not in ends and name not in COMPLETE and BARE.fullmatch(piece[0]):
-                return escape(piece[0], quote=False)
             if name in UNSEEN and n in ends:
                 unseen = ends[n]
                 return ""
@@ -107,6 +105,13 @@ def tidy(leaves: list[Token], allowed: set[str]) -> None:
 
 def _is_html(leaf: Token) -> bool:
     return leaf.type in ("html_inline", "html_block")
+
+
+def _stands_alone(piece: re.Match[str]) -> bool:
+    """Whether a tag that has no other half is clearly one all the same."""
+    if piece[2].lower() in NEVER_ENDED and BARE.fullmatch(piece[0]):  # Browsers take `</br>` for one too.
+        return True
+    return not piece[1] and bool(ATTRIBUTE.search(piece[0]))
 
 
 def _ends(pieces: list[re.Match[str]]) -> dict[int, int]:
