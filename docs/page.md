@@ -47,7 +47,10 @@ allowed-hosts = ["pages.example"]
 Every address the page uses is relative, so it works under any prefix as long as the proxy removes the prefix:
 
 ```nginx
-location = /deliveries { return 302 /deliveries/; }
+location = /deliveries {
+    absolute_redirect off;  # Otherwise nginx sends people to its own port.
+    return 302 /deliveries/;
+}
 location /deliveries/ {
     proxy_pass http://127.0.0.1:8642/;
     proxy_set_header Host $host;
