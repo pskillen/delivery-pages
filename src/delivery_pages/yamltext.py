@@ -121,13 +121,15 @@ def _inline(value: Any) -> str:
     return _scalar(value) if isinstance(value, str) else str(value)
 
 
-_TIME = re.compile(r"\d{4}-\d\d-\d\dT[\d:]+(Z|[+-][\d:]+)?")
+_TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\dZ")  # As this program writes it. With seconds, YAML has it as a date.
+_LIKE_A_DATE = re.compile(r"\d{4}-\d")
 _WORDS_WITH_MEANING = {"true", "false", "null", "yes", "no", "on", "off", "y", "n"}
 
 
 def _scalar(text: str) -> str:
     """Bare when every YAML reader takes it as text, on its own or inside brackets. Otherwise in single quotes."""
-    starts_well = text[:1].isalpha() or (text[:1].isdigit() and " " in text) or _TIME.fullmatch(text)
+    number_or_date = text[:1].isdigit() and (" " not in text or _LIKE_A_DATE.match(text))
+    starts_well = text[:1].isalnum() and (not number_or_date or _TIME.fullmatch(text))
     safe = starts_well and text.lower() not in _WORDS_WITH_MEANING and text == text.strip()
     if safe and not re.search(r":(\s|$)|\s#|[,\[\]{}]", text):
         return text
