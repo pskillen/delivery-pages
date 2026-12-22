@@ -44,9 +44,9 @@ h2 { font-size: 17px; margin: 0 0 8px; }
 .btn { display: inline-flex; align-items: center; min-height: 44px; color: var(--link); font-weight: 600; text-decoration: none; }
 
 nav { display: flex; gap: 4px; margin: 14px 0; border-bottom: 1px solid var(--line); position: sticky; top: 0; background: var(--bg); z-index: 5; }
-nav a { display: flex; align-items: center; padding: 0 11px; min-height: 46px; color: var(--mut); border-bottom: 3px solid transparent; text-decoration: none; overflow-wrap: normal; }
+nav a { display: flex; align-items: center; min-width: 0; min-height: 46px; color: var(--mut); border-bottom: 3px solid transparent; text-decoration: none; white-space: nowrap; }
+nav a::before, nav a::after { content: ""; width: 11px; min-width: 2px; } /* Padding that gives way where a wide font leaves little room. */
 nav a[aria-current] { color: var(--ink); border-color: var(--link); font-weight: 650; }
-@media (max-width: 385px) { nav { gap: 0; justify-content: space-between; } nav a { padding: 0 6px; } }
 
 /* Needs you, updates, now and next */
 .need { border: 2px solid var(--need); padding-bottom: 4px; }
