@@ -133,7 +133,8 @@ Settings live in `~/.config/delivery/config.toml` (or under `XDG_CONFIG_HOME`), 
 ## Sandboxes and many agents
 
 Any number of agents can change one record at once: each change waits its turn, for up to 20 seconds. The command writes
-only in the record's own folder, where it leaves an empty `.delivery.yaml.lock`. Keep that file out of git.
+only in the record's own folder, where it leaves an empty `.delivery.yaml.lock`. A command killed half way can also leave a
+`.delivery.yaml.<letters>.tmp`, which the next change removes. Where the folder is in git, ignore `.delivery.yaml.*`.
 
 A sandboxed agent needs that folder to be writable. In Codex, a session started in a worktree can't write to the main
 checkout, so start it with `--add-dir <the record's folder>`. Such a session can change a record but not create one.
