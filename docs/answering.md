@@ -1,7 +1,7 @@
 # Answering guided asks
 
-What a program needs to know to show [guided asks](record.md#guided-asks) and send answers to them. The page's own testing
-screens are to be built on this. Who may answer is a [setting](page.md#answering-on-the-page).
+What a program needs to know to show [guided asks](record.md#guided-asks) and send answers to them. The page's own
+[testing screens](page.md#testing-on-the-page) work this way. Who may answer is a [setting](page.md#answering-on-the-page).
 
 ## What there is to show
 
@@ -37,7 +37,8 @@ screens are to be built on this. Who may answer is a [setting](page.md#answering
 
 - `guided` is null in a plain ask.
 - **`kind`** is `yes-no`, `number`, `pick`, `text` or `ok`. A `pick` also offers `Something else`, which isn't in the list.
-- **`rows`** always has at least one row. Its `name` is null when the question has no rows of its own.
+- **`rows`** always has at least one row. Its `name` is null when the question has no rows of its own. Only a
+  `yes-no` question can have them.
 - **`asked`** in a row says whether it is being asked on this revision. When it isn't, and it was fine before,
   `fine_before` is true and `fine_on` is the revision it was fine on, or null if that has none. It is false if the last answer
   on any other revision wasn't fine. Other rows can still be answered, except an `ok`.
@@ -111,7 +112,7 @@ sending, a number must also be within `min` and `max`, both included, where thes
   its own clock off every `at`, so a clock that is wrong does no harm. Without it, `at` is taken as it is, and a time in the
   future counts as now.
 - **An `ok` errs on the side of No.** A Yes takes the place of anything else only if it is later by the server's reckoning and by
-  the page's own clock, to the second. Otherwise the reply is `older`. Anything else takes the place of a Yes if it is as late
+  the page's own clock, to the second, also when the other answer came from chat. Otherwise the reply is `older`. Anything else takes the place of a Yes if it is as late
   by either.
 - **Something noticed** is an answer without `q`. It carries a `note`, `at`, the `revision` if there is one, and best also the
   `ask` it was written under: there is one from the page for each ask and revision, and a later one replaces it. It can't have

@@ -18,7 +18,7 @@
   const texts = document.createTreeWalker(document.querySelector(root), NodeFilter.SHOW_TEXT);
   while (texts.nextNode()) {
     const element = texts.currentNode.parentElement;
-    if (!element.closest(boxes) || element.closest(".sr")) continue;
+    if (!element.closest(boxes) || element.closest(".sr, :disabled")) continue;
     const around = [];
     for (let e = element; e; e = e.parentElement) around.unshift(getComputedStyle(e));
     let behind = [255, 255, 255];

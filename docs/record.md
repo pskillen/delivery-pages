@@ -151,7 +151,7 @@ answers:
 |---|---|
 | `type` | `number`, `text` or `ok`. Without one it is yes or no, or a choice if there is a `pick` |
 | `pick` | 2 to 6 choices (40). "Something else" is always possible as well |
-| `rows` | Up to 6 names (24), each of which gets an answer. In a command a row is its name in small letters with hyphens, such as `q1.by-the-door` |
+| `rows` | Only for yes or no: up to 6 names (24), each of which gets an answer. For any other type, ask one question per row. In a command a row is its name in small letters with hyphens, such as `q1.by-the-door` |
 | `expect` (60) | The answer if all is well. Yes-or-no questions expect `yes` unless this says `no`. For a number: `5`, `1 or more`, `5 or less` or `1 to 5` |
 | `suggest` (60) | Where a number or text will probably be. Nothing is judged by it |
 | `unit` (12), `min`, `max` | For a number |

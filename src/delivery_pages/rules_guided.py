@@ -73,6 +73,8 @@ def _wrong_with(q: Question) -> Iterator[str]:
     keys = [guided.row_key(row) for row in q.rows]
     if len(keys) > w.MOST_ROWS:
         yield f"it has {len(keys)} rows and the most is {w.MOST_ROWS}. Split the question"
+    if q.rows and q.kind not in (w.YES_OR_NO, w.OK):
+        yield "only a yes-or-no question takes rows. Ask one question per row"
     if not all(keys) or len(set(keys)) < len(keys):
         yield "each row needs a name of its own, with letters or digits in it"
     if q.pick and q.type:

@@ -139,7 +139,7 @@ delivery results --compare
 |---|---|
 | `delivery revision <id> "<what is new>"` | Adds something to try. With the id of one that exists, it changes that one |
 | `delivery revision <id> "<what is new>" --retest <ask>` | Also asks again, on this revision, whatever wasn't as expected, was skipped or unsure, or had no answer. `--also <ask>.<question>` adds more and `--all` asks everything. It names the rows it asks |
-| `delivery ask <id> "<what to try>" --questions <file>` | Makes a guided ask. `-` reads the questions from standard input. `delivery ask --help` shows every way to write one |
+| `delivery ask <id> "<what to try>" --questions <file>` | Makes a guided ask. `-` reads the questions from standard input. `delivery ask --help` shows every way to write one. Only a yes-or-no question takes rows, such as `[Front, Back]`: for a number, a choice or a text, ask one question per row |
 | `delivery answer <ask> <question>=<answer> ...` | Records what the owner said in chat. `skipped` and `unsure` are answers too. The last answer closes the ask, and an answer can be changed later. If it replaces one from the page that nobody has read, the results show both |
 | `delivery answer <ask> --noticed "<what>"` | Records something the owner noticed that no question asked, alone or with answers. Each is added to what is there |
 | `delivery results` | Prints the results. `--compare` shows every revision side by side |

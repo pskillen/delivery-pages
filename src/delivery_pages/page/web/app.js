@@ -1,9 +1,14 @@
 // Fetches what the server knows, draws it, and draws it again when it changes without moving what the reader sees.
 
+import { may } from "./common.js";
 import { diagram, pill, STATUS } from "./diagram.js";
 import { h, plural, shortWhen, when } from "./dom.js";
 import { foldsDone, startsOpen, stepsIn } from "./layout.js";
+import { resultsCard } from "./results.js";
+import { answeredBefore, cut, isSignIn, loaded, setUp } from "./sending.js";
+import * as session from "./session.js";
 import { docRow, stepSheet } from "./sheet.js";
+import { lost, notTaken, tell, waitingNote } from "./status.js";
 
 const ASK_EVERY = 3000;
 const STILL_LOOKING_EVERY = 5 * 60_000;
@@ -23,6 +28,7 @@ let trouble = null; // Why what is shown may be out of date.
 let failures = 0;
 let drawnTimely = "";
 let redrawLines = () => {};
+let signedOut = false;
 
 // What the reader has done. `opened` is kept for when they come back from a document.
 const KEEP = `delivery-pages.opened ${location.pathname}`;
@@ -44,10 +50,22 @@ function remember() {
 
 // --- Keeping up to date ---
 
-async function load() {
+const PATIENCE = 20_000;
+let loading = Promise.resolve();
+
+/** One at a time, so that older data can't take the place of newer. */
+const load = () => (loading = loading.then(loadNow, loadNow));
+
+async function loadNow() {
+  const before = isHome ? [] : answeredBefore();
   try {
-    const answer = await fetch("data.json", { cache: "no-cache" });
-    if (answer.status === 404) {
+    // A proxy whose sign-in has ended redirects to it, which would otherwise look like having no signal.
+    const answer = await fetch("data.json", { cache: "no-cache", redirect: "manual", signal: AbortSignal.timeout(PATIENCE) });
+    signedOut = isSignIn(answer);
+    if (signedOut) {
+      trouble = "Your sign-in has ended, so this may be out of date.";
+      cut("sign-in");
+    } else if (answer.status === 404) {
       trouble = "This delivery's record has gone. This is how it last stood.";
     } else if (answer.status === 503 && answer.headers.get("content-type")?.startsWith("text/plain")) {
       trouble = `${(await answer.text()).trim()} This is how it last stood.`; // Said by this server, not a proxy.
@@ -60,17 +78,17 @@ async function load() {
       const first = !data;
       failures = 0;
       trouble = null;
-      if (changed) {
-        if (!first) keepOpen();
-        data = parsed;
-        text = latest;
-        draw();
-        if (!first) said.textContent = "The page has been updated.";
-      }
+      if (changed && !first) keepOpen();
+      data = parsed;
+      text = latest;
+      if (!isHome) loaded(data.answering, before, (answer) => lost(data, answer));
+      if (changed || before.length) draw();
+      if (changed && !first && !session.isOpen()) said.textContent = "The page has been updated.";
       if (first) look();
     }
   } catch {
     failures += 1;
+    cut("no-signal");
     if (failures > 1) trouble = "Can't reach the server, so this may be out of date. If this stays, reload the page.";
   }
   if (timely() !== drawnTimely) draw();
@@ -115,9 +133,10 @@ document.addEventListener("visibilitychange", keepAsking);
 // --- Drawing ---
 
 function draw() {
-  const place = whereIsTheReader();
   drawnTimely = timely();
-  const parts = !data ? [h("div", { class: "note" }, trouble)] : isHome ? homePage() : deliveryPage();
+  if (!isHome && session.refresh()) return;
+  const place = whereIsTheReader();
+  const parts = !data ? showNotes() : isHome ? homePage() : deliveryPage();
   app.replaceChildren(...parts.flat(Infinity).filter(Boolean));
   redrawLines();
   fillSheet();
@@ -164,7 +183,7 @@ function open(key, on) {
 }
 
 /** Everything shown that can change while the data stays the same. */
-const timely = () => JSON.stringify([notes(), isHome && data?.deliveries.map(quietFor)]);
+const timely = () => JSON.stringify([notes(), signedOut, isHome && data?.deliveries.map(quietFor)]);
 
 /** Things to know about the page as a whole. */
 function notes() {
@@ -188,7 +207,8 @@ function quietFor(delivery) {
   return hours < 48 ? plural(Math.floor(hours), "hour") : plural(Math.floor(hours / 24), "day");
 }
 
-const showNotes = () => notes().map((note) => h("div", { class: "note" }, note));
+const signIn = () => h("button", { type: "button", class: "btn", "data-key": "sign in", onclick: () => location.reload() }, "Sign in again");
+const showNotes = () => notes().map((note) => h("div", { class: "note" }, note, signedOut && note === trouble && [" ", signIn()]));
 const themeButton = () => h("button", { type: "button", id: "theme", "data-key": "theme" }, "Light / dark");
 const card = (...children) => h("section", { class: "card" }, children);
 
@@ -296,7 +316,7 @@ function overview(d) {
   return h(
     "div",
     { class: "grid" },
-    h("div", { class: "needs-c" }, asks.length ? needsYou(asks) : card(h("b", {}, "Nothing needs you."))),
+    h("div", { class: "needs-c" }, notTaken(), asks.length ? needsYou(d, asks) : [waitingNote(), card(h("b", {}, "Nothing needs you."))], resultsCard(d)),
     h(
       "section",
       { class: "card dia-c" },
@@ -308,20 +328,25 @@ function overview(d) {
   );
 }
 
-function needsYou(asks) {
+function needsYou(d, asks) {
+  const answering = may(d);
+  const line = (a) => (a.guided && answering ? session.lineOf(d, a) : { text: askMore(a), open: () => showStep(a.step) });
   return h(
     "section",
     { class: "card need" },
     h("h2", {}, `Needs you (${asks.length})`),
-    asks.map((a, n) =>
-      h(
+    answering && asks.some((a) => a.guided) && session.startButton(d),
+    waitingNote(),
+    asks.map((a, n) => {
+      const { text: more, open } = line(a);
+      return h(
         "button",
-        { type: "button", class: "ask", "data-key": `ask ${a.id}`, onclick: () => showStep(a.step) },
+        { type: "button", class: "ask", "data-key": `ask ${a.id}`, onclick: open },
         h("span", { class: "n" }, n + 1),
-        h("span", {}, h("b", {}, a.text), askMore(a) && h("span", { class: "mut rec" }, askMore(a))),
+        h("span", {}, h("b", {}, a.text), more && h("span", { class: "mut rec" }, more)),
         h("i", { "aria-hidden": "true" }, "›"),
-      ),
-    ),
+      );
+    }),
   );
 }
 
@@ -477,7 +502,9 @@ function fillSheet() {
   const focused = sheet.contains(document.activeElement) && document.activeElement !== sheet;
   const key = document.activeElement?.dataset.key;
   const close = h("button", { type: "button", class: "btn", onclick: () => dialog.close() }, "Close");
-  sheet.replaceChildren(...[stepSheet(data, step), close].flat(Infinity).filter(Boolean));
+  const asks = may(data) ? data.asks.filter((a) => a.step === step.id && a.guided && a.state !== "withdrawn") : [];
+  const answer = asks.map((a) => session.sheetButton(data, a, () => dialog.close()));
+  sheet.replaceChildren(...[stepSheet(data, step), answer, close].flat(Infinity).filter(Boolean));
   sheet.scrollTop = place;
   const same = key && sheet.querySelector(`[data-key="${CSS.escape(key)}"]`);
   if (focused) (same || close).focus({ preventScroll: true });
@@ -502,11 +529,26 @@ const sizes = new ResizeObserver(() => {
   }
 });
 
+let wasTesting = !isHome && session.isOpen();
 addEventListener("hashchange", () => {
   if (!data || isHome) return;
+  const testing = session.moved();
+  const back = wasTesting && !testing;
+  wasTesting = testing;
+  if (testing) return;
   draw();
+  if (back) return scrollTo(0, 0);
   const nav = document.querySelector("nav");
   if (nav.getBoundingClientRect().top <= 0) scrollTo(0, nav.parentElement.querySelector("main").offsetTop - nav.offsetHeight);
 });
 
+if (!isHome) {
+  session.setUp(app, { data: () => data, load, draw, say: (words) => (said.textContent = words) });
+  setUp((entries, replies) => {
+    tell(entries, replies);
+    draw();
+    if (replies) load();
+  });
+  addEventListener("online", keepAsking);
+}
 keepAsking();

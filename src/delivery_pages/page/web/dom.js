@@ -12,6 +12,46 @@ export function h(tag, attributes, ...children) {
   return element;
 }
 
+const HANDLERS = ["onclick", "oninput", "onsubmit"];
+
+/**
+ * Makes what is in `old` like what is in `fresh`, keeping the elements that are there. So the focus, what is being typed
+ * and a tap under way survive. Handlers must find their elements by the event, because those they were made with may go.
+ */
+export function patch(old, fresh) {
+  let at = old.firstChild;
+  const removeUntil = (end) => {
+    while (at !== end) {
+      const gone = at;
+      at = at.nextSibling;
+      gone.remove();
+    }
+  };
+  for (const node of [...fresh.childNodes]) {
+    const key = node.dataset?.key;
+    const same = key ? [...old.children].find((e) => e.dataset.key === key) : at && !at.dataset?.key && at;
+    if (!same || same.nodeName !== node.nodeName) {
+      old.insertBefore(node, at);
+      continue;
+    }
+    removeUntil(same);
+    at = same.nextSibling;
+    if (same.nodeType !== Node.TEXT_NODE) sync(same, node);
+    else if (same.data !== node.data) same.data = node.data;
+  }
+  removeUntil(null);
+}
+
+function sync(old, fresh) {
+  // The page's policy allows styles to be set, but not as an attribute.
+  for (const { name } of [...old.attributes]) if (name !== "style" && !fresh.hasAttribute(name)) old.removeAttribute(name);
+  for (const { name, value } of fresh.attributes) if (name !== "style" && old.getAttribute(name) !== value) old.setAttribute(name, value);
+  if (old.style.cssText !== fresh.style.cssText) old.style.cssText = fresh.style.cssText;
+  for (const name of HANDLERS) old[name] = fresh[name];
+  if (!old.matches("input, textarea")) patch(old, fresh);
+  else if (old !== document.activeElement && old.value !== fresh.value) old.value = fresh.value;
+}
+
 export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

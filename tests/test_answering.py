@@ -891,6 +891,26 @@ def test_a_yes_that_was_held_up_on_the_way_does_not_beat_the_no(local, record):
     assert ok_line(record) == "REFUSED"
 
 
+@pytest.mark.parametrize("fast", [0, -600])
+def test_a_yes_that_was_held_up_does_not_beat_a_no_from_chat(local, record, monkeypatch, fast):
+    """The owner tapped Yes 6 seconds ago, said No in chat 2 seconds ago, and only now does the Yes arrive."""
+    phone = Phone(local, fast)
+    two_ago = (datetime.now(UTC) - timedelta(seconds=2)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    yes = phone.tap("yes", 6)
+    with monkeypatch.context() as patched:
+        patched.setattr(changes_guided, "now_in_seconds", lambda: two_ago)
+        store.update(record, lambda d: changes_guided.answer(d, "lights", ["q6=no"]))
+    assert held_up(phone, yes, 6) == "older"
+    assert ok_line(record) == "REFUSED"
+    [row] = questions(local)["q6"]["rows"]
+    assert (row["answer"]["standing"], row["answer"]["from_chat"]) == ("ok-refused", True)
+    if not fast:
+        time.sleep(1.1)
+        again = one(local, "q6", value="yes", at=datetime.now(UTC).isoformat())
+        assert send(local, again).json()["answers"] == [{"state": "saved"}], "a Yes given after the No counts"
+        assert ok_line(record) == "OK"
+
+
 def test_a_no_wins_by_either_clock_and_in_the_same_second(local, record):
     phone = Phone(local)
     yes, no = phone.tap("yes", 50), phone.tap("no", 45)
