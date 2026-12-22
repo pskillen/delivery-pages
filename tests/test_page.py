@@ -151,6 +151,7 @@ def test_the_main_screens(site, tab, width):
     assert tab.locator(".key").inner_text().split("\n") == [
         "Done", "Active", "Needs you", "Blocked", "To do", "Parked", "Dropped"
     ]  # fmt: skip
+    assert tab.evaluate(MEASURE) == []
 
     tab.get_by_role("button", name="Bed layout").first.click()
     sheet = tab.get_by_role("dialog")
