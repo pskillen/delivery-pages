@@ -943,6 +943,17 @@ def test_a_mock_up_is_sealed_with_its_parts_inside(client, garden, delivery):
         assert client.get(f"{GARDEN}/{path}").status_code == 404
 
 
+def test_the_licences_are_those_of_the_script():
+    """The versions that the script itself gives, and its checksum, stand in the list."""
+    folder = Path(page.__file__).parent / "web/mermaid"
+    script, licences = (folder / "mermaid.min.js").read_bytes(), (folder / "LICENSES.txt").read_text()
+    assert f"sha256 {hashlib.sha256(script).hexdigest()}\n" in licences
+    purifier = re.search(rb"DOMPurify (\d+\.\d+\.\d+)|version ?= ?[\"'](3\.\d+\.\d+)[\"']", script)
+    assert f"\ndompurify {next(filter(None, purifier.groups())).decode()} " in licences
+    for name, version in re.findall(r"^(cytoscape|katex) ([\d.]+)", licences, re.MULTILINE):
+        assert re.search(rb"[\"'`]" + re.escape(version).encode() + rb"[\"'`]", script), name
+
+
 # --- Settings and the command ------------------------------------------------------------------------------------
 
 
