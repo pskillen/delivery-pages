@@ -108,6 +108,9 @@ class Answer(_Item):
     missed: str | None = None
     note: str | None = None
     read: str | None = None
+    replaced: tuple[str, ...] = ()  # What the owner answered on the page, if chat came over it before anyone read it.
+    taps: tuple[str, ...] = ()  # A sum of each time that the page sent an answer here, to know one sent again.
+    clock: str | None = None  # For an OK: when it was given by the page's own clock, if that isn't `at`.
 
 
 @dataclass(frozen=True)

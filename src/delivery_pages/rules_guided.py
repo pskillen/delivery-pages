@@ -17,7 +17,7 @@ GUIDED_ONLY = ("setup", "revision", "again", "read")
 
 # An OK is for one of these, and names its target after it.
 _ACTION = re.compile(
-    r"\b(?:merg(?:e|ing)|push(?:ing)?|releas(?:e|ing)|deploy(?:ing|ment)?|publish(?:ing)?)\b(.*)", re.IGNORECASE
+    r"\W*(?:merg(?:e|ing)|push(?:ing)?|releas(?:e|ing)|deploy(?:ing|ment)?|publish(?:ing)?)\b(.*)", re.IGNORECASE
 )
 _WORDS_THAT_NAME_NOTHING = (
     "it this that them these those all everything now today please go ahead then and or the a an to into on for of in "
@@ -26,8 +26,10 @@ _WORDS_THAT_NAME_NOTHING = (
 )
 _NAMES_NOTHING = frozenset(_WORDS_THAT_NAME_NOTHING.split())
 _NEVER_AN_OK = re.compile(
-    r"\b(delet(?:e|es|ing)|eras(?:e|ing)|wip(?:e|ing)|destroy(?:ing)?|purg(?:e|ing)|buy(?:ing)?|pay(?:ing)?|"
-    r"purchas(?:e|ing)|refund(?:ing)?)\b",
+    r"\b(delet(?:e[sd]?|ing|ions?)|eras(?:e[sd]?|ing|ures?)|wip(?:e[sd]?|ing)|destroy(?:s|ed|ing)?|purg(?:e[sd]?|ing)|"
+    r"remov(?:e[sd]?|ing|als?)|drop(?:s|ped|ping)?|discard(?:s|ed|ing)?|clear(?:s|ed|ing)?|truncat(?:e[sd]?|ing)|"
+    r"overwrit(?:es?|ing|ten)|uninstall(?:s|ed|ing)?|resets?|resetting|(?:re)?format(?:s|ted|ting)?|"
+    r"buy(?:s|ing)?|pay(?:s|ing|ments?)?|paid|spend(?:s|ing)?|purchas(?:e[sd]?|ing)|refund(?:s|ed|ing)?)\b",
     re.IGNORECASE,
 )
 
@@ -113,12 +115,12 @@ def an_ok_asks_for_one_action(data: Data) -> Iterator[str]:
             if q.expect:
                 yield f"{where}: an (ok) expects nothing. The owner decides. Remove `expect`"
             if found := _NEVER_AN_OK.search(q.text):
-                yield f"{where}: an (ok) can't be about {found[0].lower()}. Ask that in chat"
-            action = _ACTION.search(q.text)
+                yield f"{where}: an (ok) can't be about {found[0].lower()}. Ask that in chat, or leave the word out"
+            action = _ACTION.match(q.text)
             if not action or not set(re.findall(r"[\w./#-]*\w", action[1].lower())) - _NAMES_NOTHING:
                 yield (
-                    f"{where}: an (ok) is only for a merge, push, release or deployment, and says of what and "
-                    f"to where, such as `Merge PR 12 into main and deploy it to the test site? (ok)`. "
+                    f"{where}: an (ok) is only for a merge, push, release or deployment. It starts with that and says "
+                    f"of what and to where, such as `Merge PR 12 into main and deploy it to the test site? (ok)`. "
                     f"Without (ok) it is an ordinary question, and its Yes is never permission"
                 )
 
@@ -161,12 +163,16 @@ def answers_fit_their_questions(data: Data) -> Iterator[str]:
     for given in data.get("answers", []):
         answer, where = Answer.of(given), _named(given)
         key = (answer.ask, answer.q, answer.row, answer.revision)
+        if answer.q is None:  # What one says never takes the place of what another says.
+            key += (answer.by, answer.note if answer.by == w.AGENT else None)
         if key in seen:
             yield f"{where}: it is there twice. Keep the latest"
         seen.add(key)
         if answer.q is None:
-            if any(name in given for name in ("ask", "row", "value", "missed")):
-                yield f"{where}: `ask`, `row`, `value` and `missed` go with a question. Add `q` or remove them"
+            if any(name in given for name in ("row", "value", "missed")):
+                yield f"{where}: `row`, `value` and `missed` go with a question. Add `q` or remove them"
+            elif answer.ask is not None and answer.ask not in asks:
+                yield f"{where}: no ask with questions is called {answer.ask}. Put the id right or remove `ask`"
             elif "note" not in given:
                 yield f"{where}: it says nothing. Add a `note` or remove it"
             continue

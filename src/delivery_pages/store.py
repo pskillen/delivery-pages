@@ -40,6 +40,10 @@ class Broken(Refused):
         self.problems = problems
 
 
+class Unfit(Refused):
+    """The record can't hold this change, or not in the way it is laid out. Trying again won't help."""
+
+
 def now_in_seconds() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -76,7 +80,7 @@ def update(
         try:
             new = yamltext.edit(text, data)
         except yamltext.CannotEdit as error:
-            raise Refused(
+            raise Unfit(
                 f"{path} is laid out in a way this change can't be made in: {error}. Nothing was written. "
                 f"Give each field and comment a line of its own there, or make the change by hand"
             ) from error
@@ -128,7 +132,7 @@ def _checked(path: Path, text: str) -> Data:
 
 def _refuse_problems(data: Data) -> None:
     if wrong := problems(data):
-        raise Refused("\n  - ".join([f"{len(wrong)} problems:", *wrong]) if len(wrong) > 1 else wrong[0])
+        raise Unfit("\n  - ".join([f"{len(wrong)} problems:", *wrong]) if len(wrong) > 1 else wrong[0])
 
 
 @contextmanager

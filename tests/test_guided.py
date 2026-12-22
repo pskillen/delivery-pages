@@ -19,6 +19,7 @@ How bright is it by the door? (number lux, suggest near 40)
 What colour is the porch? (pick: Red, Green; expect Red)
 What does the label say? (text)
 """
+EARLY = "2025-04-02T10:00:00Z"  # Before anything that a command records.
 MERGE = "Merge PR 12 into main and deploy it to the test site? (ok)"
 
 
@@ -270,7 +271,10 @@ def test_an_ask_without_a_revision_has_answers_without_one(tested):
     ("text", "allowed"),
     [
         ("Merge PR 12 into main?", True),
-        ("Shall I push the new lamps to the test site?", True),
+        ("Push the new lamps to the test site?", True),
+        ("Releasing 2.1.0 to the shed, OK?", True),
+        ("Shall I push the new lamps to the test site?", False),
+        ("Is it warm after the release of 2.1.0?", False),
         ("Release 2.1.0?", True),
         ("Deploy it to the test site?", True),
         ("Merge it?", False),
@@ -278,6 +282,13 @@ def test_an_ask_without_a_revision_has_answers_without_one(tested):
         ("Do the lights come on?", False),
         ("Merge PR 12 and delete the old photos?", False),
         ("Shall I buy the lamps and release 2.1.0?", False),
+        ("Release 2.1.0, then reset the lamps and format their storage?", False),
+        ("Release 2.1.0, then format its storage?", False),
+        ("Merge PR 12 and remove the old lamps?", False),
+        ("Deploy it to the test site and drop the old tables?", False),
+        ("Deploy 2.1.0, overwriting the shed?", False),
+        ("Release 2.1.0 and make the payment?", False),
+        ("Release 2.1.0 with its new information panel?", True),
     ],
 )
 def test_an_ok_names_its_action_and_target(tested, text, allowed):
@@ -908,7 +919,7 @@ def test_show_and_markdown(record, delivery, ask):
     assert lines[1].startswith("RESULTS lights: 1 not as expected, 6 not answered, not read yet")
     assert lines[2] == "NEEDS YOU lights: Try the lights (on 2.0, 1 of 7 answered)"
     page = delivery.ok("show", "--markdown").splitlines()
-    assert "   - Do the lights come on? Front: **No**. Back: no answer yet." in page
+    assert "   - Do the lights come on? Front: **No** (not expected). Back: no answer yet." in page
     assert "   - First: Wait until dark" in page
 
 
@@ -933,3 +944,143 @@ def test_a_guided_ask_from_data():
     d = Delivery(delivery="a", repo="b", title="C", asks=(loaded,))
     assert "NO ANSWER YET q1" in results.text(d)
     assert changes.new("a", "b", "C").keys() >= {"asks"}
+
+
+# --- Nothing the owner wrote is lost unread ----------------------------------------------------------------------
+
+
+def noted(text, ask="lights", revision="2.0", at="2030-04-02T10:00:00Z"):
+    return Answer(at=at, by="page", ask=ask, revision=revision, note=text)
+
+
+def test_what_was_noticed_adds_up(record, delivery, ask):
+    ask()
+    ask("gate", "Does it open?")
+    from_page(record, noted("Smoke"), noted("It creaks", "gate"), noted("Rust", None))
+    delivery.ok("answer", "lights", "q2=no", "--noticed", "The knob is loose")
+    delivery.ok("answer", "lights", "--noticed", "The lid is cracked")
+    delivery.ok("answer", "lights", "--noticed", "The lid is cracked")
+    from_page(record, noted("Smoke from the back", at="2030-04-02T11:00:00Z"))
+    assert [(a.ask, a.by, a.note, bool(a.read)) for a in store.read(record).answers if not a.q] == [
+        ("lights", "page", "Smoke from the back", False),
+        ("gate", "page", "It creaks", False),
+        (None, "page", "Rust", False),
+        ("lights", "agent", "The knob is loose", True),
+        ("lights", "agent", "The lid is cracked", True),
+    ]
+    assert results_file(record).count("NOTICED on 2.0") == 5
+    assert delivery.ok("show").count("RESULTS noticed on 2.0") == 1
+
+
+def test_something_noticed_can_come_alone_from_chat(record, delivery, ask):
+    ask()
+    said = delivery.ok("answer", "lights", "--noticed", "The door squeaks")
+    assert said == "ask lights is open: 7 not answered"
+    assert "NOTICED on 2.0 (from chat): The door squeaks" in results_file(record)
+    assert "say what was answered" in delivery.refused("answer", "lights")
+    delivery.ok("ask", "soil", "Which soil?", "--phase", "beds")
+    assert "takes one text" in delivery.refused("answer", "soil")
+
+
+def test_chat_replaces_an_unread_answer_in_the_open(record, delivery, ask):
+    ask(text="Do the lights come on? [Front, Back]\nIs it warm?")
+    sticks = Answer(
+        at=EARLY, by="page", ask="lights", q="q1", row="Front", revision="2.0", value="no", note="It sticks"
+    )
+    from_page(record, sticks, ("lights", "q1", "Back", "yes"), at=EARLY)
+    delivery.ok("answer", "lights", "q1=yes", "q2=yes")
+    line = "AS EXPECTED q1.front Do the lights come on? yes (from chat). "
+    assert f"{line}Not read until now, from the page: No. Note: It sticks\n" in results_file(record)
+    assert "as expected: q1.back q2 (from chat)" in results_file(record)
+    assert "RESULTS lights: 3 as expected, not read yet" in delivery.ok("show")
+    delivery.ok("answer", "lights", "q1.front=skipped")
+    assert "page: No. Note: It sticks" in results_file(record), "still unread, so still there"
+    delivery.ok("results", "--read")
+    delivery.ok("answer", "lights", "q1.front=yes")
+    assert "It sticks" not in results_file(record)
+    assert the(record).read
+
+
+def test_an_answer_that_was_waiting_on_the_phone_while_chat_moved_on(record, delivery, ask):
+    ask(text=f"Do the lights come on?\n{MERGE}")
+    delivery.ok("answer", "lights", "q1=yes", "q2=no")
+    assert the(record).read
+    first = from_page(record, ("lights", "q1", None, "no"), ("lights", "q2", None, "yes"), at=EARLY)[0]
+    assert (first.older, first.why) == (True, None)
+    assert "yes (from chat). Not read until now, from the page: No" in results_file(record)
+    assert the(record).read is None
+    assert not is_shown_as_ok(record)
+
+
+def test_a_step_with_something_unread_stays(record, delivery, ask):
+    ask()
+    from_page(record, noted("Smoke"))
+    assert "Run `delivery results --read` first" in delivery.refused("step", "remove", "lights", "--all")
+    delivery.ok("results", "--read")
+    from_page(record, ("lights", "q2", None, "no"))
+    assert "Run `delivery results --read` first" in delivery.refused("step", "remove", "lights", "--all")
+    delivery.ok("results", "--read")
+    delivery.ok("step", "remove", "lights", "--all")
+    assert store.read(record).answers == ()
+
+
+# --- What was fine before ----------------------------------------------------------------------------------------
+
+
+def test_fine_before_goes_by_the_last_answer(record, delivery, ask):
+    ask(text="Do the lights come on? [Front, Back]\nIs it warm?")
+    from_page(
+        record, *(("lights", "q1", row, "yes") for row in ("Front", "Back")), ("lights", "q2", None, "yes"), at=EARLY
+    )
+    delivery.ok("revision", "2.1", "Mended", "--retest", "lights", "--also", "lights.q2")
+    delivery.ok("revision", "1.0", "An older one")
+    delivery.ok("answer", "lights", "q1.front=no", "--revision", "1.0")
+    assert "fine before, not asked again: q1.back" in results_file(record)
+    assert "NOT ASKED AGAIN q1.front, though its last answer on 1.0 was: No" in results_file(record)
+    assert "2 fine before" not in results_file(record)
+    d = store.read(record)
+    tests = guided.Tests(d)
+    rows = {row.key: tests.fine_before(d.asks[-1], row) for row in tests.rows(d.asks[-1])}
+    assert rows["q1.front"] is None
+    assert rows["q1.back"].revision == "2.0"
+    said = delivery.ok("revision", "2.2", "Mended again", "--retest", "lights")
+    assert said.startswith("revision 2.2 added. Asked again in lights: q1.front q2")
+    from_page(
+        record,
+        Answer(at="2099-01-01T00:00:00Z", by="page", ask="lights", q="q1", row="Back", revision="1.0", value="yes"),
+    )
+    d = store.read(record)
+    [row] = [row for row in guided.Tests(d).rows(d.asks[-1]) if row.key == "q1.back"]
+    assert guided.Tests(d).fine_before(d.asks[-1], row).revision == "1.0"
+
+
+# --- One person's way of writing ---------------------------------------------------------------------------------
+
+
+def test_a_revision_goes_by_one_name_whatever_its_capitals(record, delivery, ask):
+    ask(text="Do the lights come on?", on="2.0-beta")
+    [outcome] = from_page(record, Answer(at=EARLY, by="page", ask="lights", q="q1", revision="2.0-Beta", value="no"))
+    assert outcome.why is None
+    assert the(record).state == "answered"
+    from_page(record, Answer(at=EARLY, by="page", ask="lights", q="q1", revision="B2", value="no"))
+    assert delivery.ok("revision", "b2", "Brighter") == "revision B2 changed"
+    delivery.ok("answer", "lights", "q1=yes", "--revision", "b2")
+    delivery.ok("ask", "gate", "Try it", "--questions", "questions.txt", "--revision", "b2")
+    assert "from chat" in delivery.ok("results", "--revision", "b2")
+    d = store.read(record)
+    assert [r.id for r in d.revisions] == ["2.0-beta", "B2"]
+    assert {a.revision for a in d.answers} == {"2.0-beta", "B2"}
+    assert the(record, "gate").revision == "B2"
+
+
+def test_markdown_says_how_an_answer_stands(record, delivery, ask):
+    ask(text=f"Do the lights come on? [Front, Back, Side]\nIs it warm?\n{MERGE}")
+    delivery.ok("answer", "lights", "q1.front=no", "--note", "Only [a] flicker")
+    delivery.ok("answer", "lights", "q3=yes", "--ok-in-chat")
+    from_page(record, ("lights", "q1", "Back", "no"), ("lights", "q1", "Side", "yes"))
+    page = delivery.ok("show", "--markdown")
+    assert (
+        "Front: **No** (not expected, from chat; Only \\[a\\] flicker). Back: **No** (not expected). Side: **Yes**."
+        in page
+    )
+    assert "test site? **Yes, go ahead** (from chat)." in page

@@ -84,11 +84,15 @@ def _text_lines(d: Delivery, everything: bool) -> Iterator[str]:
 
 
 def _unread(tests: Tests) -> Iterator[str]:
+    told = set()
     for item in tests.unread():
         if isinstance(item, Ask):
             what = f"{item.id}: {tests.summary(item, item.revision)}"
         else:
             what = "noticed" + (f" on {item.revision}" if item.revision else "")
+        if what in told:
+            continue
+        told.add(what)
         yield f"RESULTS {what}, not read yet (delivery results)"
 
 
@@ -212,8 +216,12 @@ def _markdown_row(tests: Tests, ask: Ask, row: guided.Row) -> str:
     answer = tests.now(ask, row)
     if not answer:
         return f"{name} no answer yet." if name else ""
-    note = f" ({_safe(answer.note)})" if answer.note else ""
-    return f"{name} **{_safe(guided.said(row.question, answer))}**{note}."
+    standing = {guided.NOT_EXPECTED: "not expected", guided.OK_LAPSED: "no longer an OK"}
+    about = ", ".join(
+        filter(None, (standing.get(tests.standing(ask, row, answer)), answer.by == w.AGENT and "from chat"))
+    )
+    more = "; ".join(filter(None, (about, answer.note)))
+    return f"{name} **{_safe(guided.said(row.question, answer))}**" + (f" ({_safe(more)})." if more else ".")
 
 
 def _markdown_step(d: Delivery, step: Step) -> Iterator[str]:

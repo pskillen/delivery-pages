@@ -40,7 +40,7 @@ def _question(tests: Tests, ask: Ask, question: Question) -> dict[str, Any]:
 
 
 def _row(tests: Tests, ask: Ask, row: Row) -> dict[str, Any]:
-    now = tests.now(ask, row)
+    now, fine = tests.now(ask, row), tests.fine_before(ask, row)
     # Neither a test nor an OK that belongs to an earlier revision is up for an answer on this one.
     return {
         "name": row.name,
@@ -48,7 +48,8 @@ def _row(tests: Tests, ask: Ask, row: Row) -> dict[str, Any]:
         "asked": tests.is_asked(ask, row),
         "answer": now and _answer(tests, ask, row, now),
         "others": [_answer(tests, ask, row, a) for a in tests.others(ask, row)],
-        "fine_before": tests.fine_before(ask, row) is not None,
+        "fine_before": fine is not None,
+        "fine_on": fine and fine.revision,
     }
 
 
@@ -62,13 +63,15 @@ def _answer(tests: Tests, ask: Ask, row: Row, answer: Answer) -> dict[str, Any]:
         "note": answer.note,
         "at": _time(answer.at),
         "from_chat": answer.by == w.AGENT,
+        "replaced": answer.replaced,
     }
 
 
 def noticed(tests: Tests) -> list[dict[str, Any]]:
-    """What the owner noticed that nobody asked, one for each revision."""
+    """What the owner noticed that nobody asked."""
     return [
         {
+            "ask": a.ask,
             "revision": a.revision,
             "note": a.note,
             "at": _time(a.at),

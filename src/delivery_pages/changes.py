@@ -137,7 +137,11 @@ def step_remove(data: Data, name: str, everything: bool = False) -> str:
         raise Refused(f"step {name} has {', '.join(names)}. Add --all to remove them from the record too")
     gone = {ask["id"] for ask in attached["asks"]}
     if unread := [a.id for a in Tests(part_of(data)).unread() if isinstance(a, Ask) and a.id in gone]:
-        raise Refused(f"nobody has read the results of {', '.join(unread)}. Run `delivery results` first")
+        raise Refused(f"nobody has read the results of {', '.join(unread)}. Run `delivery results --read` first")
+    if any(a.get("ask") in gone and "q" not in a and "read" not in a for a in data.get("answers", [])):
+        raise Refused(
+            f"nobody has read what was noticed with {', '.join(sorted(gone))}. Run `delivery results --read` first"
+        )
     for section, items in attached.items():
         for item in items:
             _remove(data, section, item["id"])

@@ -162,15 +162,20 @@ it), `on` (40: what it runs on), `look` (100: where to see its id), `added`, and
 page before any agent did. Such a one needs no title.
 
 **Answer:** **`at`** and **`by`** (`page` or `agent`), with `ask`, `q`, `row`, `revision`, and either a `value` or `missed`
-(`skipped` or `unsure`). `note` (500) is for more. An answer with only a `revision` and a `note` is something noticed that
-no question asked, and has a `read` of its own.
+(`skipped` or `unsure`). `note` (500) is for more. An answer without a `q` is something noticed that
+no question asked: a `note`, with the `ask` it came with and the `revision` if there are any, and a `read` of its own.
+
+The page and the commands also keep, and you needn't write: `replaced` (what the owner had answered on the page, if chat
+replaced it before anyone had read it), `taps` (a sum of each time the page sent an answer to this row, to know one that is
+sent again) and `clock` (for an `ok`, when it was given by the page's own clock, if that isn't `at`).
 
 | Rule | Why |
 |---|---|
 | Only a Yes to a question of type `ok` is permission. It counts only on the revision it was asked about, while the question is as it was and the ask isn't withdrawn | "Yes, that works" must never pass for "yes, merge it" |
-| An `ok` has no rows, expects nothing, isn't asked `again`, and names one merge, push, release or deployment and its target. It can't ask to delete or pay | What was allowed is never in doubt |
+| An `ok` has no rows, expects nothing, isn't asked `again`, and starts with one merge, push, release or deployment and names its target. It can't name a deletion, a reset, formatting or a payment as well | What was allowed is never in doubt |
 | A question with answers keeps its text, type and unit | An answer to other words would mean something else |
-| One answer for each row and revision, and one note for each revision. A later one takes its place | |
+| One answer for each row and revision. A later one takes its place, but an answer from the page that nobody has read stays beside one from chat | Nothing the owner wrote is lost unread |
+| Of what was noticed, one from the page for each ask and revision, and any number from chat | The same |
 | A guided ask is `answered` exactly when every row being asked has an answer. "Skipped" and "not sure" are answers | |
 | Its `answer` is what the commands work out | Nobody can write in an OK that wasn't given |
 | A delivery can't be finished while answers are unread | |

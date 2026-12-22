@@ -148,7 +148,7 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
         before = looked.before(f"{repo}/{slug}")
         found = entries(repo, slug)
         kept = archive.told(found[0]) if found[0].delivery.finished else None
-        told = answering.told(request, found[0])
+        told = answering.told(request, *found)
         return as_json(request, view.delivery(found, records.named, before, settings.quiet_hours, kept, told))
 
     writer = Writer(answering, records)

@@ -11,7 +11,7 @@ from collections.abc import Sequence
 from importlib.metadata import version
 from pathlib import Path, PurePosixPath
 
-from . import changes, changes_guided, files, find, questions, results, show, store, versions
+from . import changes, changes_guided, files, find, guided, questions, results, show, store, versions
 from . import words as w
 from .rules import ID
 from .settings import Settings
@@ -59,7 +59,7 @@ QUESTIONS_HELP = """\
   What does the label say? (text)
   Merge PR 12 into main? (ok)                      permission, and nothing else is
 
-An (ok) is only for a merge, push, release or deployment, and names it and its target.
+An (ok) is only for a merge, push, release or deployment. It starts with that and names the target.
 
   delivery ask lights "Try the lights" --phase beds --revision 2.1.0 --questions - <<'Q'
   Do the lights come on? [Front, Back]
@@ -72,6 +72,7 @@ a guided ask takes one or more answers:
   delivery answer lights q1.front=yes q1.back=no --note "Only after a minute"
   delivery answer lights q2=7 rest=expected        or rest=skipped, rest=unsure
   delivery answer lights q2=skipped                or q2=unsure
+  delivery answer lights --noticed "The door squeaks"
 
 `rest` stands for every question that has no answer yet, but never for an (ok).
 """
@@ -156,6 +157,7 @@ def _results(args: argparse.Namespace) -> str:
         if args.revision:
             raise Refused("--compare shows every revision, so leave out --revision")
         return results.compared(delivery)
+    args.revision = guided.known_as(args.revision, (r.id for r in delivery.revisions))
     if args.revision and all(r.id != args.revision for r in delivery.revisions):
         known = ", ".join(r.id for r in delivery.revisions) or "none yet"
         raise Refused(f"there is no revision called {args.revision}. Known: {known}")
@@ -468,7 +470,7 @@ def _ask_arguments(top: _Commands) -> None:
         epilog=ANSWER_HELP,
     )
     p.add_argument("name", metavar="id")
-    p.add_argument("given", metavar="text", nargs="+", help="the answer, or <question>=<answer> for a guided ask")
+    p.add_argument("given", metavar="text", nargs="*", help="the answer, or <question>=<answer> for a guided ask")
     p.add_argument("--note", help="what the owner said about that one answer")
     p.add_argument("--noticed", metavar="TEXT", help="something the owner noticed that no question asked")
     p.add_argument("--revision", metavar="ID", help="what the owner had, if not what the ask is about")

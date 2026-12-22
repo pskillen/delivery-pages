@@ -68,6 +68,7 @@ def _heading(ask: Ask, on: str | None, summary: str) -> str:
 def _about_ask(tests: Tests, ask: Ask, on: str | None) -> Iterator[str]:
     now = on == ask.revision
     before = [row for row in tests.rows(ask) if now and tests.fine_before(ask, row)]
+    not_fine = [row for row in tests.rows(ask) if now and tests.before(ask, row) and row not in before]
     summary = tests.summary(ask, on) + (f", {len(before)} fine before" if before else "")
     yield _heading(ask, on, summary)
     yield ""
@@ -78,10 +79,10 @@ def _about_ask(tests: Tests, ask: Ask, on: str | None) -> Iterator[str]:
         if not (answer := tests.answer(ask, row, on)):
             continue
         standing = tests.standing(ask, row, answer)
-        if standing == guided.EXPECTED and not answer.note:
+        if standing == guided.EXPECTED and not answer.note and not answer.replaced:
             plain.append((row, answer))
         else:
-            same = (row.question.id, answer.value, answer.note, answer.by)
+            same = (row.question.id, answer.value, answer.note, answer.by, answer.replaced)
             told.setdefault(standing, {}).setdefault(same, []).append(row)
     for standing in FIRST:
         for rows in told.get(standing, {}).values():
@@ -93,6 +94,10 @@ def _about_ask(tests: Tests, ask: Ask, on: str | None) -> Iterator[str]:
             yield f"NO ANSWER YET {_keys(ask, left)}"
         if before:
             yield f"fine before, not asked again: {_keys(ask, before)}"
+        for row in not_fine:
+            last = tests.before(ask, row)
+            on_last = f" on {last.revision}" if last.revision else ""
+            yield f"NOT ASKED AGAIN {row.key}, though its last answer{on_last} was: {guided.said(row.question, last)}"
         yield from _elsewhere(tests, ask)
     for standing in (guided.OK_GIVEN, guided.OK_REFUSED, guided.OK_LAPSED):
         for rows in told.get(standing, {}).values():
@@ -110,7 +115,8 @@ def _line(standing: str, rows: list[Row], answer: Answer) -> str:
         line += f" (expected {guided.expects(question)})"
     if standing == guided.OK_LAPSED:
         line += " (this no longer counts: ask again)"
-    return line + _from_chat(answer) + (f". Note: {answer.note}" if answer.note else "")
+    line += _from_chat(answer) + (f". Note: {answer.note}" if answer.note else "")
+    return line + "".join(f". Not read until now, from the page: {was}" for was in answer.replaced)
 
 
 def _from_chat(*answers: Answer) -> str:

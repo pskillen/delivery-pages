@@ -84,6 +84,7 @@ LIMITS = {
     ("revision", "look"): 100,
     ("answer", "value"): 200,
     ("answer", "note"): 500,
+    ("answer", "replaced"): 720,
     ("doc", "title"): 60,
     ("update", "text"): 140,
 }

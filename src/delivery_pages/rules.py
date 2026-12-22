@@ -211,6 +211,9 @@ FIELDS: dict[str, dict[str, Check]] = {
         "at": _time,
         "by": _one_of(w.ANSWERED_BY),
         "read": _time,
+        "replaced": _list_of(_text),
+        "taps": _list_of(_match(SEAL, "3f9a12c4. The page works it out")),
+        "clock": _time,
     },
     "doc": {
         "id": _id,
@@ -506,6 +509,9 @@ def texts_are_short(data: Data) -> Iterator[str]:
         for q in ask.get("questions", []):
             each = [{"row": row} for row in q.get("rows", [])] + [{"pick": choice} for choice in q.get("pick", [])]
             items += [("question", one, f"ask {ask['id']}, question {q['id']}") for one in each]
+    for answer in _items(data, "answers"):
+        where = f"the answer to {answer.get('ask', '?')} {answer.get('q', '')}"
+        items += [("answer", {"replaced": was}, where) for was in answer.get("replaced", [])]
     for (kind, field), limit in w.LIMITS.items():
         for item_kind, item, where in items:
             text = item.get(field, "")

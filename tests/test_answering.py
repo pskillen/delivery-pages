@@ -7,6 +7,7 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import invented
@@ -385,10 +386,15 @@ def test_answers_are_saved_and_seen_at_once(local, record):
     assert asked["q4"]["rows"][0]["answer"]["note"] == "A dark green"
     assert (record.parent / "test-results.md").read_text() == results.text(store.read(record))
     assert store.read(record).updated == updated, "or it would hide that the agents have gone quiet"
-    before = record.read_bytes()
+    before, file = record.read_bytes(), (record.parent / "test-results.md").read_text()
     assert send(local, one(local, "q3", value=8)).json()["answers"] == [{"state": "saved"}]
-    assert send(local, one(local, "q3", value=9, at="2026-01-01T10:00:00Z")).json()["answers"] == [{"state": "older"}]
     assert record.read_bytes() == before
+    earlier = one(local, "q3", value=9, at="2026-01-01T10:00:00Z")
+    assert send(local, earlier).json()["answers"] == [{"state": "older"}]
+    before = record.read_bytes()
+    assert send(local, earlier).json()["answers"] == [{"state": "older"}]
+    assert record.read_bytes() == before
+    assert (record.parent / "test-results.md").read_text() == file
 
 
 def test_each_answer_is_judged_alone(local, record):
@@ -552,7 +558,7 @@ def test_the_data_of_a_guided_ask(local, record):
     front = first["rows"][0]
     assert front["answer"] == {
         "revision": "2.1", "value": "yes", "missed": None, "said": "Yes", "standing": "expected", "note": None,
-        "at": "2025-04-02T20:00:00Z", "from_chat": False,
+        "at": "2025-04-02T20:00:00Z", "from_chat": False, "replaced": [],
     }  # fmt: skip
     assert [(a["revision"], a["standing"], a["note"]) for a in front["others"]] == [
         ("2.0", "not-expected", "Only a flicker")
@@ -585,6 +591,7 @@ def test_the_documented_data_is_what_is_sent(local):
 
     assert fields(shown) == fields(real)
     assert set().union(*sent["answers"]) == {*writing.FIELDS, "at", "seal"}
+    assert sent.keys() == {"answers", "sent"}
 
 
 def test_a_plain_ask_has_no_questions(tmp_path, local):
@@ -674,3 +681,205 @@ def test_nothing_in_the_repo_names_a_real_team():
     """The settings are the only place for these."""
     for path in (Path(access.__file__), Path(writing.__file__)):
         assert not re.search(r"[\w-]+\.cloudflareaccess\.com", path.read_text().replace("before .cloudflare", ""))
+
+
+# --- One bad answer never holds up the others --------------------------------------------------------------------
+
+
+def odd_ones(local):
+    """Everything that a page might get wrong in one answer, each field at a time and in twos."""
+    values = {
+        "ask": ["lights", "gone", "", " ", 5, None, True, ["lights"], {}, "x" * 300],
+        "q": ["q1", "q2", "q3", "q6", "q9", "", 5, None, [], {"id": "q1"}],
+        "row": ["Front", "front", "", "Shed", 5, None, []],
+        "revision": ["2.1", "2.0", "made up", "", " ", "-x", "x" * 41, 2.1, None, [], "2.1\u2028", "\ud800"],
+        "value": ["yes", "no", "", " ", "x" * 201, "\u0000", 5, -1, 1e300, 10**400, 0.1, True, None, [], {}],
+        "missed": ["skipped", "never", "", 5, None, []],
+        "note": ["Fine", "", " ", "\u0007", "x" * 501, 5, None, [], "\ud83d"],
+        "at": [MOMENT, "", "soon", "0001-01-01T00:00:00+14:00", "9999-12-31T23:59:59-14:00", "2026-01-02", 5, None, []],
+        "seal": ["00000000", "", 5, None, [], {}],
+        "taps": [["00000000"]],
+    }
+    good = one(local, "q5", value="Shed")
+    bare = {"note": "Smoke", "revision": "2.1", "at": MOMENT}
+    for start in (good, bare):
+        for name, odd in values.items():
+            for value in odd:
+                yield start | {name: value}
+                yield {k: v for k, v in (start | {name: value}).items() if k != "seal"}
+        for q, row in (("q1", "Front"), ("q3", None), ("q4", None), ("q6", None)):
+            for value in values["value"]:
+                yield one(local, q, row=row, value=value)
+    yield from ("text", 5, None, [], [[]], {})
+    for more in ({"row": "Front"}, {"value": "yes"}, {"missed": "skipped"}, {"ask": "gone"}):
+        yield bare | {"ask": "lights"} | more
+
+
+def test_no_single_answer_can_hold_up_the_rest(local, record):
+    """An odd one may be taken if it makes sense."""
+    odd = [o for o in odd_ones(local) if len(str(o)) < 1000]
+    good, start = one(local, "q2", value="no", note="Kept"), record.read_bytes()
+    assert len(odd) > 200
+    for n in range(0, len(odd), 25):
+        record.write_bytes(start)
+        said = send(local, *odd[n : n + 25], good)
+        assert said.status_code == 200, said.text
+        *others, last = said.json()["answers"]
+        assert last == {"state": "saved"}
+        assert {a["state"] for a in others} <= {"saved", "older", "refused"}
+
+
+def test_what_nobody_thought_of_is_refused_alone(local, record, monkeypatch):
+    """As if a check were missing: the record as a whole still says no, and only to that one."""
+    monkeypatch.setattr(changes_guided, "_refusal", lambda *given: None)
+    said = send(local, one(local, "q2", value="maybe"), one(local, "q5", value="Shed"), one(local, "q3", value=900))
+    states = [a["state"] for a in said.json()["answers"]]
+    assert states == ["refused", "saved", "refused"]
+    assert "yes or no" in said.json()["answers"][0]["why"]
+
+
+def test_a_layout_the_page_cannot_change_is_for_an_agent(local, record, monkeypatch):
+    def cannot(text, data):
+        raise store.yamltext.CannotEdit("two changes meet in the same line")
+
+    monkeypatch.setattr(store.yamltext, "edit", cannot)
+    said = send(local, one(local))
+    assert (said.status_code, said.json()["code"]) == (409, "broken"), "not `try-again`, which would never end"
+
+
+# --- Only what is being tested -----------------------------------------------------------------------------------
+
+
+def test_nothing_is_written_where_nothing_is_tested(tmp_path, local):
+    plain = put(tmp_path, invented.garden())
+    local.app.state.records.look_again()
+    before, files = plain.read_bytes(), sorted(plain.parent.iterdir())
+    for more in ({}, {"revision": "made up 1"}, {"ask": "soil"}):
+        given = {"answers": [{"note": "Smoke", "at": MOMENT} | more]}
+        said = local.post("/allotment/herb-garden/answers", json=given, headers=HERE)
+        assert said.json()["answers"][0]["state"] == "refused", more
+    assert plain.read_bytes() == before
+    assert {p.name for p in plain.parent.iterdir()} - {p.name for p in files} <= {".delivery.yaml.lock"}
+
+
+def test_something_noticed_is_about_what_is_being_tested(local, record):
+    note = {"note": "It hums", "at": MOMENT}
+    states = [a["state"] for a in send(local, note, note | {"revision": "9.9"}).json()["answers"]]
+    assert states == ["refused", "refused"]
+    assert send(local, note | {"revision": "2.0"}).json()["answers"][0]["state"] == "saved", "answers name it"
+    together = send(local, note | {"revision": "9.9"}, one(local, revision="9.9"))
+    assert [a["state"] for a in together.json()["answers"]] == ["saved", "saved"], "in either order"
+
+
+def test_two_records_at_one_address_take_no_answers(tmp_path, local, record):
+    answer, copy = one(local), record.parent.parent / "copy" / "delivery.yaml"
+    copy.parent.mkdir()
+    copy.write_bytes(record.read_bytes())
+    local.app.state.records.look_again()
+    before = record.read_bytes()
+    said = send(local, answer)
+    assert (said.status_code, said.json()["code"]) == (409, "twice")
+    assert (record.read_bytes(), copy.read_bytes()) == (before, before)
+    assert data(local)["answering"] == {"may": False, "why_not": "twice", "file": None}
+
+
+# --- Clocks ------------------------------------------------------------------------------------------------------
+
+
+class Phone:
+    """Its clock is `fast` seconds ahead. Each answer was given some seconds ago."""
+
+    def __init__(self, client, fast=0, says=True):
+        self.client, self.fast, self.says = client, fast, says
+        self.start = datetime.now(UTC)
+
+    def clock(self, ago=0.0):
+        return (self.start + timedelta(seconds=self.fast - ago)).isoformat()
+
+    def tap(self, value, ago, q="q6"):
+        return one(self.client, q, value=value, at=self.clock(ago))
+
+    def send(self, *answers):
+        body = {"answers": list(answers)} | ({"sent": self.clock()} if self.says else {})
+        return [a["state"] for a in self.client.post(ANSWERS, json=body, headers=HERE).json()["answers"]]
+
+
+def ok_line(record):
+    found = re.findall("^(OK|REFUSED) q6", (record.parent / "test-results.md").read_text(), re.MULTILINE)
+    return found[0] if found else None
+
+
+@pytest.mark.parametrize("says", [True, False])
+@pytest.mark.parametrize("fast", [0, 30, 3600, -30])
+def test_an_answer_sent_again_never_beats_a_later_one(local, record, fast, says):
+    phone = Phone(local, fast, says)
+    yes, no = phone.tap("yes", 20), phone.tap("no", 18)
+    assert phone.send(yes) == ["saved"]
+    assert ok_line(record) == "OK"
+    assert phone.send(no) == ["saved"]
+    for _ in range(2):
+        assert phone.send(yes) == ["older"]
+        assert ok_line(record) == "REFUSED"
+    assert phone.send(yes, no) == ["older", "saved"]
+    assert ok_line(record) == "REFUSED"
+    if fast <= 0 or says:
+        assert phone.send(phone.tap("yes", 5)) == ["saved"], "a new Yes that is later counts"
+        assert ok_line(record) == "OK"
+
+
+@pytest.mark.parametrize("fast", [0, 30, -3600])
+def test_the_same_for_a_test(local, record, fast):
+    phone = Phone(local, fast)
+    first, second, third = (phone.tap(value, ago, "q5") for value, ago in (("A", 20), ("B", 10), ("A", 5)))
+    assert phone.send(first) + phone.send(second) + phone.send(first) == ["saved", "saved", "older"]
+    assert questions(local)["q5"]["rows"][0]["answer"]["said"] == "B"
+    assert phone.send(third) + phone.send(second) == ["saved", "older"]
+    assert questions(local)["q5"]["rows"][0]["answer"]["said"] == "A"
+
+
+def test_a_resent_answer_does_not_make_itself_younger(local, record):
+    """It is on the way again for so long that by the server's reckoning it seems to have been given later."""
+    phone = Phone(local)
+    first, second = phone.tap("A", 60, "q5"), phone.tap("B", 30, "q5")
+    phone.send(first)
+    late = {"answers": [first], "sent": phone.clock(50)}
+    assert local.post(ANSWERS, json=late, headers=HERE).json()["answers"] == [{"state": "saved"}]
+    assert phone.send(second) == ["saved"]
+
+
+def test_a_yes_that_was_held_up_on_the_way_does_not_beat_the_no(local, record):
+    """The server never had it before, and by its reckoning it is the later one."""
+    phone = Phone(local)
+    yes, no = phone.tap("yes", 60), phone.tap("no", 50)
+    assert phone.send(no) == ["saved"]
+    late = {"answers": [yes], "sent": phone.clock(55)}
+    assert local.post(ANSWERS, json=late, headers=HERE).json()["answers"] == [{"state": "older"}]
+    assert ok_line(record) == "REFUSED"
+
+
+def test_a_no_wins_by_either_clock_and_in_the_same_second(local, record):
+    phone = Phone(local)
+    yes, no = phone.tap("yes", 50), phone.tap("no", 45)
+    late = {"answers": [yes], "sent": phone.clock(40)}  # To the server the Yes seems to be 10 seconds old.
+    assert local.post(ANSWERS, json=late, headers=HERE).json()["answers"] == [{"state": "saved"}]
+    assert phone.send(no) == ["saved"]
+    assert ok_line(record) == "REFUSED"
+    same = phone.clock(3).split(".")[0] + "+00:00"
+    phone.send(one(local, "q6", value="no", at=same), one(local, "q6", value="yes", at=same))
+    assert ok_line(record) == "REFUSED"
+
+
+def test_two_phones_with_different_clocks(local, record):
+    behind, ahead = Phone(local, -300), Phone(local, 300)
+    assert ahead.send(ahead.tap("A", 20, "q5")) == ["saved"]
+    assert behind.send(behind.tap("B", 10, "q5")) == ["saved"], "though its clock says earlier"
+    assert ahead.send(ahead.tap("C", 15, "q5")) == ["older"]
+    assert questions(local)["q5"]["rows"][0]["answer"]["said"] == "B"
+
+
+@pytest.mark.parametrize("sent", ["now", "2026-01-02T10:00:00", 5, [], "0001-01-01T00:00:00+14:00"])
+def test_a_time_of_sending_that_cannot_be_read(local, record, sent):
+    before = record.read_bytes()
+    said = local.post(ANSWERS, json={"answers": [one(local)], "sent": sent}, headers=HERE)
+    assert (said.status_code, said.json()["code"]) == (400, "unclear")
+    assert record.read_bytes() == before

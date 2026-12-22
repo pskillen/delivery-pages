@@ -1,14 +1,14 @@
 """The changes for guided asks. The page and the command record answers through the same function, `record`."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, replace
+from datetime import timedelta
 from typing import Any
 
 from . import changes, guided
 from . import words as w
 from .changes import Data, _fields, _find, _open, _settle, _turn_blue
-from .guided import Row, Tests
+from .guided import Row, Tests, moment
 from .model import Answer, Ask, Question
 from .store import Refused, now, now_in_seconds
 
@@ -27,7 +27,12 @@ def _guided(data: Data, name: str) -> tuple[Data, Ask]:
 # --- Asking ------------------------------------------------------------------------------------------------------
 
 
+def _known_as(data: Data, name: str | None) -> str | None:
+    return guided.known_as(name, (r["id"] for r in data.get("revisions", [])))
+
+
 def ask(data: Data, name: str, text: str, questions: list[Data], **given: Any) -> str:
+    given["revision"] = _known_as(data, given.get("revision"))
     said = changes.ask(data, name, text, **given, questions=questions)
     rows = sum(len(q.get("rows", [None])) for q in questions)
     answers = f" and {rows} answers" if rows != len(questions) else ""
@@ -47,6 +52,7 @@ def revision(
     everything: bool = False,
 ) -> str:
     _open(data)
+    name = _known_as(data, name)
     known = next((r for r in data.get("revisions", []) if r["id"] == name), None)
     if known is None:
         if not title:
@@ -140,10 +146,6 @@ class Outcome:
     older: bool = False
 
 
-def moment(text: str) -> datetime:
-    return datetime.fromisoformat(text).astimezone(UTC)
-
-
 def record(
     data: Data, answers: Sequence[Answer], seals: Sequence[str | None] = (), ok_in_chat: bool = False
 ) -> list[Outcome]:
@@ -153,18 +155,26 @@ def record(
     only when the owner said so in chat.
     """
     _open(data)
-    outcomes, touched = [], {}
-    for answer, seal in zip(answers, seals or [None] * len(answers), strict=True):
+    outcomes: list[Outcome] = [Outcome()] * len(answers)
+    touched: dict[str, bool] = {}
+    # Chat never makes an ask read that has answers from the page which nobody has seen.
+    given = {a["ask"] for a in data.get("answers", []) if "q" in a}
+    unread = {a["id"] for a in data.get("asks", []) if a["id"] in given and "read" not in a}
+    items = list(enumerate(zip(answers, seals or [None] * len(answers), strict=True)))
+    # What was noticed comes last, because it can be about a revision that an answer here is the first to name.
+    for place, (answer, seal) in sorted(items, key=lambda item: item[1][0].q is None):
+        answer = replace(answer, revision=_known_as(data, answer.revision))
         item = next((a for a in data.get("asks", []) if a["id"] == answer.ask and a.get("questions")), None)
         why = _refusal(data, item, answer, seal, ok_in_chat)
         if why:
-            outcomes.append(Outcome(why))
+            outcomes[place] = Outcome(why)
             continue
         if answer.revision and all(r["id"] != answer.revision for r in data.get("revisions", [])):
             _name_revision(data, answer.revision, item)
-        put = _put(data, answer)
-        outcomes.append(Outcome(older=put == "older"))
-        if put == "new" and item:
+        question = next((q for q in item["questions"] if q["id"] == answer.q), None) if item else None
+        put = _put(data, answer, bool(question) and question.get("type") == w.OK)
+        outcomes[place] = Outcome(older=put in ("older", "kept"))
+        if put in ("new", "kept") and question:
             _seal(item, answer.q)
             touched[item["id"]] = touched.get(item["id"], False) or answer.by == w.PAGE
     for name, from_page in touched.items():
@@ -172,7 +182,7 @@ def record(
         by = {a["by"] for a in data["answers"] if a.get("ask") == name}
         if from_page:
             item.pop("read", None)
-        elif by == {w.AGENT}:
+        elif by == {w.AGENT} and name not in unread:
             item["read"] = now()  # Whoever typed them in has read them.
         _close_or_open(data, item)
     return outcomes
@@ -180,7 +190,7 @@ def record(
 
 def _refusal(data: Data, item: Data | None, answer: Answer, seal: str | None, ok_in_chat: bool) -> str | None:
     if answer.q is None:
-        return None if answer.note else "there is nothing in it"
+        return _noticed_refusal(data, item, answer)
     if item is None:
         return "this isn't asked any more"
     ask = Ask.load(item)
@@ -197,6 +207,20 @@ def _refusal(data: Data, item: Data | None, answer: Answer, seal: str | None, ok
         return "say which revision it is about" if ask.revision else "this isn't about a revision"
     if question.kind == w.OK:
         return _ok_refusal(data, ask, question, answer, ok_in_chat)
+    return None
+
+
+def _noticed_refusal(data: Data, item: Data | None, answer: Answer) -> str | None:
+    if answer.row is not None or answer.value is not None or answer.missed is not None:
+        return "it doesn't say which question it answers"
+    if not answer.note:
+        return "there is nothing in it"
+    if answer.ask is not None and item is None:
+        return "this isn't asked any more"
+    about = {a.get("revision") for a in data.get("asks", []) if a.get("questions")}
+    about |= {a.get("revision") for a in data.get("answers", []) if "q" in a}
+    if answer.by == w.PAGE and answer.revision not in about:
+        return "nothing is being tested on that" if answer.revision else "say which revision it is about"
     return None
 
 
@@ -223,8 +247,11 @@ def _name_revision(data: Data, name: str, item: Data | None) -> None:
     data.setdefault("revisions", []).append(made)
 
 
-def _put(data: Data, answer: Answer) -> str:
-    """Says whether it is new, the same as what is there, or older than that, in which case it isn't put in."""
+def _put(data: Data, answer: Answer, is_ok: bool = False) -> str:
+    """Says whether it is new, the same as what is there, or older than that, in which case it isn't put in.
+
+    One from the page that is older than what came from chat is "kept": beside that, for whoever reads the results.
+    """
     new = {
         name: value
         for name in ("ask", "q", "row", "revision", "value", "missed", "note", "at", "by")
@@ -232,20 +259,78 @@ def _put(data: Data, answer: Answer) -> str:
     }
     if answer.q is None and answer.by == w.AGENT:
         new["read"] = now()
+    if answer.taps:
+        new["taps"] = list(answer.taps)
+    if is_ok and answer.clock and answer.clock != answer.at:
+        new["clock"] = answer.clock
     places = data.setdefault("answers", [])
     same = ("ask", "q", "row", "revision")
-    for place, old in enumerate(places):
-        if any(old.get(name) != new.get(name) for name in same):
-            continue
-        if moment(new["at"]) < moment(old["at"]):
-            return "older"
-        if all(old.get(name) == new.get(name) for name in ("value", "missed", "note", "by")):
-            old["at"] = answer.at  # It was said again, which is no news to anyone who has read it.
-            return "same"
-        places[place] = new
+    if answer.q is None:  # What one says never takes the place of what another says.
+        same += ("by",) if answer.by == w.PAGE else ("by", "note")
+    place = next((n for n, old in enumerate(places) if all(old.get(name) == new.get(name) for name in same)), None)
+    if place is None:
+        places.append(new)
         return "new"
-    places.append(new)
+
+    old = places[place]
+    says_the_same = all(old.get(name) == new.get(name) for name in ("value", "missed", "note"))
+    taps = old.get("taps", [])
+    if set(new.get("taps", [])) & set(taps):  # It came before, so what is there has taken it into account.
+        return "same" if says_the_same else "older"
+    if taps := [*taps, *new.get("taps", [])]:
+        old["taps"] = new["taps"] = taps
+    if _stays(old, new, is_ok):
+        if says_the_same or old["by"] == new["by"] or "q" not in new:
+            return "older"
+        old.setdefault("replaced", []).append(_in_words(new, is_ok))
+        return "kept"
+    if says_the_same and old["by"] == new["by"]:
+        # It was said again, which is no news to anyone who has read it.
+        clock = max(_clock(old), _clock(new), key=moment)
+        old["at"] = new["at"]
+        old.pop("clock", None)
+        if is_ok and clock != old["at"]:
+            old["clock"] = clock
+        return "same"
+    if new["by"] == w.AGENT and "q" in new and not _is_read(data, new["ask"]):
+        was = list(old.get("replaced", []))
+        if old["by"] == w.PAGE and not says_the_same:
+            was.append(_in_words(old, is_ok))
+        if was:
+            new["replaced"] = was
+    places[place] = new
     return "new"
+
+
+def _clock(answer: Data) -> str:
+    return answer.get("clock", answer["at"])
+
+
+def _stays(old: Data, new: Data, is_ok: bool) -> bool:
+    """Whether what is there is the later one.
+
+    A Yes to an OK takes the place of anything else only if it is later beyond doubt: by the server's reckoning and by
+    the page's own clock too. Anything else takes the place of a Yes if it is later by either.
+    """
+    by_us = moment(new["at"]) - moment(old["at"])
+    if not is_ok or (old.get("value") == w.YES) == (new.get("value") == w.YES) or old["by"] == new["by"] == w.AGENT:
+        return by_us < timedelta()
+    by_page = moment(_clock(new)) - moment(_clock(old)) if old["by"] == new["by"] else by_us
+    if new.get("value") == w.YES:
+        return min(by_us, by_page) <= timedelta()
+    return max(by_us, by_page) < timedelta()
+
+
+def _is_read(data: Data, name: str) -> bool:
+    return "read" in _find(data, "asks", name)
+
+
+def _in_words(answer: Data, is_ok: bool) -> str:
+    """What the owner said on the page. A Yes to an OK is in plain words, so that nobody takes it for the OK."""
+    said = answer.get("missed") or str(answer["value"])
+    said = {w.SKIPPED: "Skipped", w.UNSURE: "Not sure", w.YES: "Yes", w.NO: "No"}.get(said, said)
+    said += " (this no longer counts)" if is_ok and answer.get("value") == w.YES else ""
+    return said + (f". Note: {answer['note']}" if "note" in answer else "")
 
 
 def _seal(item: Data, question: str) -> None:
@@ -297,6 +382,7 @@ def answer(
     item, ask = _guided(data, name)
     if item["state"] == w.WITHDRAWN:
         raise Refused(f"ask {name} is withdrawn. Use a new ask for a new question")
+    revision = _known_as(data, revision)
     on = revision or ask.revision
     if revision and all(r["id"] != revision for r in data.get("revisions", [])):
         raise Refused(f'there is no revision called {revision}. Add it with `delivery revision {revision} "..."`')
@@ -322,10 +408,12 @@ def answer(
             else:
                 answers.append(Answer(q=row.question.id, row=row.name, **_the_rest(row, rest), **more))
     if noticed:
-        answers.append(Answer(at=at, by=w.AGENT, revision=on, note=noticed))
+        answers.append(Answer(at=at, by=w.AGENT, ask=ask.id, revision=on, note=noticed))
     for one, outcome in zip(answers, record(data, answers, ok_in_chat=ok_in_chat), strict=True):
         if outcome.why:
-            raise Refused(f"{one.q}{f' {one.row}' if one.row else ''}: {outcome.why}")
+            raise Refused(f"{one.q or 'noticed'}{f' {one.row}' if one.row else ''}: {outcome.why}")
+        if outcome.older:
+            raise Refused(f"{one.q}: a later answer from the page is there. See `delivery results`")
     tests = _tests(data)
     said = f"ask {name} is {item['state']}: {tests.summary(_guided(data, name)[1], on)}"
     return said + (f". Not filled in, because only the owner can give an OK: {' '.join(waiting)}" if waiting else "")

@@ -134,6 +134,7 @@ LIMITS = [  # As promised in docs/record.md, and written out so that a changed l
     ("revision", "look", 100),
     ("answer", "value", 200),
     ("answer", "note", 500),
+    ("answer", "replaced", 720),
     ("doc", "title", 60),
     ("update", "text", 140),
 ]
@@ -162,6 +163,10 @@ def test_every_limited_text_of_a_guided_ask(garden, kind, field, limit):
         elif (kind, field) == ("answer", "value"):
             garden["asks"][0]["questions"].append({"id": "q2", "text": "More?"})
             garden["answers"] = [{"ask": "herbs", "q": "q1", "revision": "2.0", "value": text} | at]
+        elif (kind, field) == ("answer", "replaced"):
+            garden["asks"][0]["questions"].append({"id": "q2", "text": "More?"})
+            answer = {"ask": "herbs", "q": "q1", "revision": "2.0", "value": "Shed", "replaced": ["No", text]}
+            garden["answers"] = [answer | at]
         elif kind == "answer":
             garden["answers"] = [{"revision": "2.0", "note": text} | at]
         else:

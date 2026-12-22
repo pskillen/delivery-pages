@@ -140,12 +140,14 @@ delivery results --compare
 | `delivery revision <id> "<what is new>"` | Adds something to try. With the id of one that exists, it changes that one |
 | `delivery revision <id> "<what is new>" --retest <ask>` | Also asks again, on this revision, whatever wasn't as expected, was skipped or unsure, or had no answer. `--also <ask>.<question>` adds more and `--all` asks everything. It names the rows it asks |
 | `delivery ask <id> "<what to try>" --questions <file>` | Makes a guided ask. `-` reads the questions from standard input. `delivery ask --help` shows every way to write one |
-| `delivery answer <ask> <question>=<answer> ...` | Records what the owner said in chat. `skipped` and `unsure` are answers too. The last answer closes the ask, and an answer can be changed later |
+| `delivery answer <ask> <question>=<answer> ...` | Records what the owner said in chat. `skipped` and `unsure` are answers too. The last answer closes the ask, and an answer can be changed later. If it replaces one from the page that nobody has read, the results show both |
+| `delivery answer <ask> --noticed "<what>"` | Records something the owner noticed that no question asked, alone or with answers. Each is added to what is there |
 | `delivery results` | Prints the results. `--compare` shows every revision side by side |
 | `delivery results --read` | Says that you have read them, which the page tells the owner. A delivery can't be finished before that |
 
-**Asking for permission.** A line that ends in `(ok)` asks to go ahead with one merge, push, release or deployment, and names
-it and its target: `Merge PR 12 into main? (ok)`. In the results, only a line that starts with `OK` is permission, and only
+**Asking for permission.** A line that ends in `(ok)` asks to go ahead with one merge, push, release or deployment. It starts
+with that and names the target: `Merge PR 12 into main? (ok)`. One that also names a deletion, a reset, formatting or a
+payment is refused. In the results, only a line that starts with `OK` is permission, and only
 for what it names. Everything else is an answer to a test, whatever its words. An OK never carries over to another revision:
 make a new ask. When the owner said yes in chat to exactly that question, record it with `--ok-in-chat`.
 

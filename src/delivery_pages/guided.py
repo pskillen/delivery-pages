@@ -9,7 +9,8 @@ import json
 import math
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, NamedTuple
 
@@ -137,6 +138,18 @@ def misfit(question: Question, answer: Answer) -> str | None:
     return None
 
 
+def moment(text: str) -> datetime:
+    return datetime.fromisoformat(text).astimezone(UTC)
+
+
+def known_as(name: str | None, revisions: Iterable[str]) -> str | None:
+    """How the record writes this revision. On a phone the first letter easily becomes a capital."""
+    known = list(revisions)
+    if name is None or name in known:
+        return name
+    return next((r for r in known if r.casefold() == name.casefold()), name)
+
+
 def part_of(data: dict[str, Any]) -> Delivery:
     """The asks and answers of a record whose steps may be wrong."""
     return Delivery.load({name: data.get(name, []) for name in ("asks", "revisions", "answers")} | _NAMELESS)
@@ -197,11 +210,16 @@ class Tests:
     def standing(self, ask: Ask, row: Row, answer: Answer) -> str:
         return OK_GIVEN if self.is_ok(ask, row, answer) else judged(row.question, answer)
 
-    def fine_before(self, ask: Ask, row: Row) -> Answer | None:
-        """What was fine on an earlier revision, for a row that wasn't asked again."""
+    def before(self, ask: Ask, row: Row) -> Answer | None:
+        """The last answer on any other revision, for a row that isn't being asked on this one and has no answer."""
         if self.is_asked(ask, row) or self.now(ask, row) or row.question.kind == w.OK:
             return None
-        return next((a for a in self.others(ask, row) if judged(row.question, a) in FINE), None)
+        return max(self.others(ask, row), key=lambda a: moment(a.at), default=None)
+
+    def fine_before(self, ask: Ask, row: Row) -> Answer | None:
+        """That answer if it was fine."""
+        last = self.before(ask, row)
+        return last if last and judged(row.question, last) in FINE else None
 
     def summary(self, ask: Ask, revision: str | None) -> str:
         """Such as "19 as expected, 1 not, 2 skipped", with what has no answer yet if it is being asked."""
@@ -242,8 +260,8 @@ class Tests:
             if row.question.kind == w.OK:
                 continue
             latest = self.answer(ask, row, target) or self.now(ask, row)
-            if latest is None and not self.is_asked(ask, row):
-                latest = next(iter(self.others(ask, row)), None)
+            if latest is None:
+                latest = self.before(ask, row)
             if latest is None or latest.revision == target or judged(row.question, latest) not in FINE:
                 found.append(row)
         return found

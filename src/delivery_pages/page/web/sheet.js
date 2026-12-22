@@ -63,7 +63,7 @@ function ask(a) {
 /** An ask with questions, and what has been answered so far, as text. */
 function guidedAsk(delivery, a) {
   const { guided } = a;
-  const noticed = delivery.noticed.filter((n) => n.revision === guided.revision);
+  const noticed = delivery.noticed.filter((n) => n.revision === guided.revision && (n.ask ?? a.id) === a.id);
   const about = [guided.revision && `On ${guided.revision}`, `${guided.answered} of ${guided.asked} answered`, guided.unread && "not read by an agent yet"];
   return h(
     "div",
@@ -78,11 +78,15 @@ function guidedAsk(delivery, a) {
 
 const STANDING = { ok: "this is an OK", "not-expected": "not what was expected", "ok-lapsed": "no longer an OK" };
 
-function answerLine({ name, asked, answer, others, fine_before }) {
+function answerLine({ name, asked, answer, others, fine_before, fine_on }) {
   const label = name && `${name}: `;
-  if (!answer) return h("div", { class: "mut" }, label, asked ? "no answer yet" : fine_before ? `fine on ${others[0].revision ?? "an earlier try"}` : "not asked again");
+  if (!answer) {
+    const [last] = [...others].sort((a, b) => b.at.localeCompare(a.at));
+    const before = fine_before ? `fine on ${fine_on ?? "an earlier try"}` : last ? `not asked again. Before: ${last.said}` : "not asked again";
+    return h("div", { class: "mut" }, label, asked ? "no answer yet" : before);
+  }
   const extra = [STANDING[answer.standing], answer.from_chat && "from chat"].filter(Boolean).join(", ");
-  return h("div", {}, label, h("b", {}, answer.said), extra && ` (${extra})`, answer.note && `. ${answer.note}`);
+  return h("div", {}, label, h("b", {}, answer.said), extra && ` (${extra})`, answer.note && `. ${answer.note}`, answer.replaced.map((was) => `. You had answered here: ${was}`));
 }
 
 function stageLine([name, state], rounds) {
