@@ -101,7 +101,7 @@ class Renderer:
             log.warning("can't render %s: %s", job["path"], last or f"it ended with {process.returncode}")
             raise _TooMuch  # Not remembered, because it is not the text that is wrong.
         result = json.loads(said)
-        return result if len(result["html"]) <= LARGEST_PAGE else None
+        return result if result and len(result["html"]) <= LARGEST_PAGE else None
 
 
 def sorry(text: str) -> str:

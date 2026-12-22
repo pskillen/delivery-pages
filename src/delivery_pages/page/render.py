@@ -25,6 +25,7 @@ from mdit_py_plugins.tasklists import tasklists_plugin
 from .. import files
 
 MEMORY = 1_500_000_000  # Bytes.
+DEEPEST = 100  # How many lists and quotes may lie in each other. The parser leaves out all that lies deeper.
 COLOURED = 300_000  # Characters of code in one document. The rest is shown plain.
 NARROW = 12  # Characters. Columns with no more than this in any cell, such as numbers and dates, keep to one line.
 NEAR_THE_TOP = 6  # A first heading within this many blocks is the document's title.
@@ -195,7 +196,9 @@ def _headings(state: StateCore) -> None:
 
 
 def _reader() -> MarkdownIt:
-    md = MarkdownIt("commonmark", {"html": True, "linkify": True}).enable(["table", "strikethrough", "linkify"])
+    md = MarkdownIt("commonmark", {"html": True, "linkify": True, "maxNesting": DEEPEST}).enable(
+        ["table", "strikethrough", "linkify"]
+    )
     md.linkify.set({"fuzzy_link": False, "fuzzy_email": False})  # Otherwise `notes.md` is a site in Moldova.
     md.use(footnote_plugin).use(front_matter_plugin).use(tasklists_plugin)
     md.core.ruler.push("headings", _headings)
@@ -248,8 +251,11 @@ def _reader() -> MarkdownIt:
     return md
 
 
-def markdown(text: str, path: str, notes: str, pictures: str) -> dict[str, Any]:
-    """`notes` and `pictures` are the addresses, from the page, of what lies in the delivery's folder."""
+def markdown(text: str, path: str, notes: str, pictures: str) -> dict[str, Any] | None:
+    """None if some of the text would be missing.
+
+    `notes` and `pictures` are the addresses, from the page, of what lies in the delivery's folder.
+    """
     folder = str(PurePosixPath(path).parent)
     folder = "" if folder == "." else folder
 
@@ -268,8 +274,12 @@ def markdown(text: str, path: str, notes: str, pictures: str) -> dict[str, Any]:
         return value
 
     env: dict[str, Any] = {}
+    md = _reader()
+    tokens = md.parse(text, env)
+    if any(token.level >= DEEPEST - 1 for token in tokens):
+        return None
     html = nh3.clean(
-        _reader().render(text, env),
+        md.renderer.render(tokens, md.options, env),
         tags=TAGS,
         clean_content_tags=set(),
         attributes=ATTRIBUTES,
@@ -296,7 +306,7 @@ def _contents(headings: list[dict[str, Any]]) -> list[dict[str, str]]:
     return []
 
 
-def render(job: dict[str, Any]) -> dict[str, Any]:
+def render(job: dict[str, Any]) -> dict[str, Any] | None:
     text, path = job["text"], job["path"]
     if path.lower().endswith(files.MARKDOWN):
         return markdown(text, path, job["notes"], job["pictures"])

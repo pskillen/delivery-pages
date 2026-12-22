@@ -690,6 +690,17 @@ def test_a_document_that_gets_too_long_is_shown_as_text(client, garden, monkeypa
     assert "too much to lay out" in show(client, garden, "* a\n" * 20)
 
 
+@pytest.mark.parametrize(
+    "deep", [lambda n: "> " * n, lambda n: "".join(f"{'  ' * k}- {k}\n" for k in range(n)) + "  " * n]
+)
+def test_no_text_is_lost_in_deep_lists_and_quotes(client, garden, deep):
+    for levels in (9, 21, 40, 49, 50, 98, 99, 100, 101, 400):
+        html = show(client, garden, deep(levels) + "lastword")
+        assert "lastword" in html, levels
+        assert "too much to lay out" not in html or levels > 40, levels
+    assert "too much to lay out" in html
+
+
 def test_a_document_that_needs_too_much_memory_is_shown_as_text(client, garden, monkeypatch):
     run = "import json, sys; job = json.load(sys.stdin); print('MemoryError', file=sys.stderr); sys.exit(1)"
     right = subprocess.Popen
