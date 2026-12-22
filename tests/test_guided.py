@@ -260,7 +260,7 @@ def test_one_answer_for_each_row_and_revision(tested):
 
 def test_an_ask_without_a_revision_has_answers_without_one(tested):
     del tested["asks"][0]["revision"]
-    assert all("isn't about a revision" in p for p in problems(tested))
+    assert ["isn't about a revision" in p for p in problems(tested)] == [True] * 4
     for answer in tested["answers"][:4]:
         del answer["revision"]
     assert problems(tested) == []
@@ -366,9 +366,11 @@ def test_a_question_with_an_answer_keeps_its_words(record, delivery, ask, field)
 
 
 def is_shown_as_ok(record):
-    """Whether anything that shows results says there is permission."""
+    """Whether anything that shows results says there is permission, on any revision."""
     d = store.read(record)
     file = results.text(d)
+    if any(re.search("^OK ", results.text(d, r.id), re.MULTILINE) for r in d.revisions):
+        return True
     return any(
         (
             re.search(r"^OK ", file, re.MULTILINE),
@@ -454,6 +456,29 @@ def test_an_ok_is_about_the_revision_it_was_asked_on(record, delivery, ask):
     d["answers"][0]["at"] = "2030-04-02T10:00:00Z"
     record.write_text(yamltext.dump(d))
     assert not is_shown_as_ok(record)
+
+
+def test_an_ok_written_in_where_it_was_not_asked(record, delivery, ask):
+    """By hand, on a revision that only asks the test again."""
+    ask(text=f"Do the lights come on?\n{MERGE}")
+    from_page(record, ("lights", "q1", None, "no"))
+    delivery.ok("revision", "2.1", "Mended", "--retest", "lights")
+    d = yamltext.parse(record.read_text())
+    question = d["asks"][0]["questions"][1]
+    question["seal"] = guided.seal(Question.of(question))
+    given = {"ask": "lights", "q": "q2", "revision": "2.1", "value": "yes", "at": "2030-04-02T10:00:00Z", "by": "page"}
+    d["answers"].append(given)
+    record.write_text(yamltext.dump(d))
+    assert not is_shown_as_ok(record)
+    assert "NOT PERMISSION q2" in delivery.ok("results")
+
+
+@pytest.mark.parametrize("seal", [None, "00000000"])
+def test_an_ok_without_the_right_seal_is_none(tested, seal):
+    """Even if something reads a record without checking it first."""
+    assert "\nOK q7" in results.text(Delivery.load(tested))
+    tested["asks"][0]["questions"][6]["seal"] = seal
+    assert "\nOK q7" not in results.text(Delivery.load(tested))
 
 
 def test_a_withdrawn_ok_is_none(record, delivery, ask):
@@ -729,6 +754,14 @@ def test_something_else_was_there(record, delivery, ask):
     delivery.ok("revision", "2.1-beta", "Brighter", "--retest", "lights", "--also", "lights.q1")
     assert store.read(record).revisions[-1].by is None
     assert the(record).state == "answered"
+
+
+def test_a_retest_keeps_what_was_already_answered_there(record, delivery, ask):
+    ask(text="Do the lights come on?\nIs it warm?")
+    early = Answer(at="2030-04-02T10:00:00Z", by="page", ask="lights", q="q1", revision="2.1", value="yes")
+    from_page(record, early, ("lights", "q2", None, "yes"))
+    assert delivery.ok("revision", "2.1", "Brighter", "--retest", "lights").endswith("Asked again in lights: q1")
+    assert (the(record).state, the(record).answer) == ("answered", "1 as expected")
 
 
 # --- Results -----------------------------------------------------------------------------------------------------

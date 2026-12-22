@@ -539,6 +539,8 @@ def test_a_kept_copy_takes_no_answers(tmp_path, record):
 def test_the_data_of_a_guided_ask(local, record):
     [ask] = data(local)["asks"]
     told = ask["guided"]
+    assert "answers" not in data(local), "each is with its question"
+    assert not {"questions", "setup", "revision", "again", "read"} & ask.keys()
     assert (told["setup"], told["revision"], told["asked"], told["answered"]) == ("Wait until dark.", "2.1", 8, 4)
     assert (told["read"], told["unread"], len(told["questions"])) == (None, True, 6)
     first = told["questions"][0]
