@@ -51,7 +51,7 @@ Fields in **bold** are required. An id is small letters, digits and single hyphe
 a single line, with the longest length in brackets. Times are UTC, `2030-04-01T09:30Z`; a time without `Z` or an offset is
 read as local time.
 
-**Delivery:** **`delivery`** (an id), **`repo`**, **`title`** (60), `updated`, `finished`, and the lists `phases`, `steps`,
+**Delivery:** **`delivery`** (an id), **`repo`** (letters, digits, `.`, `_` and `-`), **`title`** (60), `updated`, `finished`, and the lists `phases`, `steps`,
 `asks`, `docs` and `updates`.
 
 **Phase:** **`id`**, **`title`** (48), `led-by`, `milestone` (40).
@@ -115,5 +115,6 @@ for step in delivery.now:
     print(step.title, step.status, step.stage)
 ```
 
-`store.read` raises `store.Refused` when the file is broken. Statuses, `now`, `next` and `phase_status` are worked out for
+`store.read` raises `store.Broken`, whose `problems` say why, when the file isn't a valid record, and `store.Refused` when it
+can't be read at all. Statuses, `now`, `next` and `phase_status` are worked out for
 you, by the same code the command uses.
