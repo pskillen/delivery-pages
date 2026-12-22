@@ -47,12 +47,14 @@ MOST_FILES = 20_000
 
 
 def private(path: str) -> bool:
-    """Whether a file's name alone says that it isn't for showing: hidden, or data called something like a secret."""
-    parts = PurePosixPath(path).parts
+    """Whether names alone say that a file isn't for showing: hidden, or data that is called something like a secret.
+
+    It may be the file that is called so, or a folder it lies in.
+    """
+    parts = PurePosixPath(path.lower()).parts
     if any(part.startswith(".") for part in parts):
         return True
-    name = parts[-1].lower() if parts else ""
-    return name.endswith(PLAIN) and bool(SECRET.search(name))
+    return path.lower().endswith(PLAIN) and any(SECRET.search(part) for part in parts)
 
 
 def inside(root: Path, path: str) -> Path | None:

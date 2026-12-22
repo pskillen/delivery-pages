@@ -114,7 +114,7 @@ def test_without_room_for_the_copy_nothing_is_published(folder, record, delivery
     assert record.read_text() == before
 
 
-@pytest.mark.parametrize("name", [".env", ".hidden/a.md", "secrets.yaml", "my-credentials.json"])
+@pytest.mark.parametrize("name", [".env", ".hidden/a.md", "secrets.yaml", "my-credentials.json", "secrets/db.yaml"])
 def test_what_looks_secret_is_not_published(folder, delivery, name):
     write(folder, name)
     assert "so it can't be a document" in delivery.refused("doc", "publish", name, *FIRST)
@@ -168,11 +168,11 @@ def test_where_a_link_leads(address, leads_to):
 def test_only_notes_and_pictures_in_the_folder_are_open(tmp_path):
     root = tmp_path / "herb-garden"
     outside = write(tmp_path, "outside/secret.md")
-    good = ["a.md", "design-tokens.md", "empty/x.png", "logs/run.log", "page.html", "sub/deep/b.txt"]
+    good = ["a.md", "design-tokens.md", "empty/x.png", "logs/run.log", "page.html", "secrets/how.md", "sub/deep/b.txt"]
     bad = [
         ".env", ".hidden.md", ".versions/a/1/files/a.md", "prod.env", "env.txt", "secrets.yaml", "db_password.txt",
         "api-keys.json", "id_rsa", "key.pem", "run.py", "clone/README.md", "clone/docs/x.md", "tree/README.md",
-        "src/a.md", "node_modules/p/README.md", "venv2/a.md",
+        "src/a.md", "node_modules/p/README.md", "venv2/a.md", "secrets/db.yaml", "sub/aws credentials/prod/one.json",
     ]  # fmt: skip
     for path in good + bad:
         write(root, path)
