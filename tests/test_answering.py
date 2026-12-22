@@ -567,7 +567,7 @@ def test_the_data_of_a_guided_ask(local, record):
     assert first["rows"][2]["answer"] is None
     assert [q["kind"] for q in told["questions"]] == ["yes-no", "yes-no", "number", "pick", "text", "ok"]
     file = {"path": str(record.parent / "test-results.md"), "current": False}
-    assert data(local)["answering"] == {"may": True, "why_not": None, "file": file}
+    assert data(local)["answering"] == {"may": True, "why_not": None, "file": file, "store": True}
     send(local)
     assert data(local)["answering"]["file"]["current"] is True
 
