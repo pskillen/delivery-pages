@@ -19,7 +19,8 @@ ID = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 REPO = re.compile(r"[A-Za-z0-9._-]+")
 SESSION = re.compile(r"[A-Za-z0-9._:/-]+")
 EXTERNAL = re.compile(rf"{REPO.pattern}/{ID.pattern}")
-URL = re.compile(r"https?://[^\s/]+/\S*")
+# Nothing that could end a Markdown link early and start another.
+URL = re.compile(r"""https?://[^\s<>()\[\]"'`\\/]+/[^\s<>()\[\]"'`\\]*""")
 HASH = re.compile(r"sha256:[0-9a-f]{64}")
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?(Z|[+-]\d\d:\d\d)?")
 
