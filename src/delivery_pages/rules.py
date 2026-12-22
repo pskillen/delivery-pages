@@ -284,10 +284,7 @@ def finish_needs_a_check(data: Data) -> Iterator[str]:
     for step in _builds(data):
         stages, name = step["stages"], step["id"]
         if stages["check"] != w.TODO and stages["build"] != w.DONE:
-            yield (
-                f"step {name}: Check comes after Build is done. Run `delivery stage {name} build done` first, "
-                f"or set `check: todo`"
-            )
+            yield (f"step {name}: Check comes after Build is done. Set `build: done`, or `check: todo`")
         if "fix" in stages and stages["build"] != w.DONE:
             yield f"step {name}: Fix comes after Build is done. Set `build: done` or remove `fix`"
 
@@ -338,7 +335,7 @@ def checker_is_independent(data: Data) -> Iterator[str]:
 def fix_is_checked_again(data: Data) -> Iterator[str]:
     for step in _builds(data):
         if step["stages"].get("fix") == w.ACTIVE and step["stages"]["check"] != w.TODO:
-            yield f"step {step['id']}: while Fix is active, Check must go back to todo. Set `check: todo`"
+            yield f"step {step['id']}: while Fix is active, Check must be todo. Set `check: todo`, or `fix: done`"
 
 
 def blue_means_an_open_ask(data: Data) -> Iterator[str]:

@@ -91,13 +91,14 @@ def _checked(path: Path, text: str) -> Data:
     except yamltext.Unreadable as error:
         raise Refused(f"{path} can't be read as a record. {error}") from error
     if wrong := problems(data):
-        raise Refused("\n".join([f"{path} is already broken. Edit it by hand, then run `delivery check`:", *wrong]))
+        heading = f"{path} is already broken. Edit it by hand, then run `delivery check`:"
+        raise Refused("\n  - ".join([heading, *wrong]))
     return data
 
 
 def _refuse_problems(data: Data) -> None:
     if wrong := problems(data):
-        raise Refused("\n".join(wrong))
+        raise Refused("\n  - ".join([f"{len(wrong)} problems:", *wrong]) if len(wrong) > 1 else wrong[0])
 
 
 @contextmanager

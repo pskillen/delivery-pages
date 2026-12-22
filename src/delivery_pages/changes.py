@@ -201,6 +201,8 @@ def stage(
     if action != "done" and not (agent and session):
         raise Refused(f"say who: add --agent <name> --session <id> to `delivery stage {name} {which} {action}`")
 
+    if which == "check":
+        _refuse_early_check(step)
     note = ""
     if action == "start":
         note = _start(data, step, which, session)
@@ -214,6 +216,15 @@ def stage(
     _touch(step)
     said = {"start": "started", "done": "done", "pass": "passed", "fail": "failed"}[action]
     return f"{name}: {which.title()} {said}. The step is {status_from_stages(step['stages'])}{note}"
+
+
+def _refuse_early_check(step: Data) -> None:
+    stages, command = step["stages"], f"`delivery stage {step['id']}"
+    if stages["build"] == w.TODO:
+        raise Refused(f"there is nothing to check yet. Build comes first: {command} build start ...`")
+    for which in ("build", "fix"):
+        if stages.get(which) == w.ACTIVE:
+            raise Refused(f"{which.title()} is still active. Run {command} {which} done` before the check")
 
 
 def _start(data: Data, step: Data, which: str, session: str | None) -> str:
@@ -279,7 +290,10 @@ def _credit(step: Data, agent: str | None, session: str | None, did: str) -> Non
     for run in runs:
         if run["session"] == session:
             if run["agent"] not in ("", agent):
-                raise Refused(f"session {session} is already recorded as {run['agent']}, not {agent}")
+                raise Refused(
+                    f"session {session} is already recorded as {run['agent']}. "
+                    f"Give --agent {run['agent']}, or {agent}'s own --session"
+                )
             run["agent"] = agent
             if did not in run["did"]:
                 run["did"].append(did)

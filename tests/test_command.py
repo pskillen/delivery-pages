@@ -54,9 +54,17 @@ def test_a_build_status_cannot_be_typed(built, delivery):
 
 
 def test_a_check_cannot_pass_before_the_build_is_done(record, delivery):
-    assert "Check comes after Build" in delivery.refused("stage", "layout", "check", "pass", *CHECKER)
+    for action in ("start", "pass", "fail"):
+        assert "layout build start" in delivery.refused("stage", "layout", "check", action, *CHECKER)
     delivery.ok("stage", "layout", "build", "start", *BUILDER)
-    assert "Check comes after Build" in delivery.refused("stage", "layout", "check", "pass", *CHECKER)
+    for action in ("start", "pass", "fail"):
+        assert "layout build done" in delivery.refused("stage", "layout", "check", action, *CHECKER)
+
+
+def test_a_check_waits_for_the_fix(failed, delivery):
+    delivery.ok("stage", "layout", "fix", "start", *BUILDER)
+    for action in ("start", "pass", "fail"):
+        assert "Run `delivery stage layout fix done`" in delivery.refused("stage", "layout", "check", action, *CHECKER)
 
 
 def test_the_builder_cannot_check(built, delivery):
@@ -195,9 +203,8 @@ def test_finished_stages_stay_finished(built, delivery):
 
 
 def test_a_session_keeps_its_agent(built, delivery):
-    assert "already recorded as Opus" in delivery.refused(
-        "stage", "layout", "check", "pass", "--agent", "Sonnet", "--session", "s1"
-    )
+    said = delivery.refused("stage", "layout", "check", "pass", "--agent", "Sonnet", "--session", "s1")
+    assert said.endswith("already recorded as Opus. Give --agent Opus, or Sonnet's own --session")
 
 
 def test_a_step_without_a_plan_stage(record, delivery):
@@ -330,6 +337,13 @@ def test_check_lists_every_problem(record, delivery):
     said = delivery.refused("check")
     assert "there is no phase called beds" in said
     assert "only build steps have stages" in said
+    assert all(line.startswith("  - ") for line in said.splitlines()[1:])
+
+
+def test_two_problems_make_a_list(record, delivery):
+    said = delivery.refused("step", "add", "dig", "x" * 49, "--phase", "none", "--kind", "external").splitlines()
+    assert said[0] == "delivery: 3 problems:"
+    assert all(line.startswith("  - step dig: ") for line in said[1:])
 
 
 def test_a_broken_record_is_left_alone(record, delivery):

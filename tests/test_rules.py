@@ -58,7 +58,7 @@ def test_an_active_fix_leaves_check_to_do(garden, check):
     layout["stages"] |= {"check": check, "fix": "active"}
     layout["rounds"] = 1
     layout["runs"][0]["did"].append("fix")
-    assert "Check must go back to todo" in only_problem(garden)
+    assert "while Fix is active, Check must be todo" in only_problem(garden)
     layout["stages"]["check"] = "todo"
     assert problems(garden) == []
 
