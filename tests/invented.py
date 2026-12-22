@@ -62,10 +62,16 @@ def garden() -> Data:
         ],
         [
             step("survey", "design", "Survey the soil", "done", outcome="Heavy clay, so the beds must be raised."),
-            step("drawing", "design", "Draw the plan", "done", "survey", kind="design", outcome="Three beds, one path."),
-            build("frames", "beds", "Bed frames", "done done done done", "drawing", outcome="Oak, joined without nails."),
+            step(
+                "drawing", "design", "Draw the plan", "done", "survey", kind="design", outcome="Three beds, one path."
+            ),
+            build(
+                "frames", "beds", "Bed frames", "done done done done", "drawing", outcome="Oak, joined without nails."
+            ),
             soil | {"after": ["drawing"]},
-            build("layout", "beds", "Bed layout", "done done todo active", "frames", failure="One bed is in the shade."),
+            build(
+                "layout", "beds", "Bed layout", "done done todo active", "frames", failure="One bed is in the shade."
+            ),
             build("butts", "water", "Water butts and hoses", "done active todo", "drawing"),
             step("words", "signs", "Write the labels", "active", "drawing"),
             build("signs", "signs", "Cut the signs", after="words"),
@@ -147,7 +153,7 @@ def skipping() -> Data:
     return record(
         "skipping",
         "Arrows that skip",
-        [phase("a", "Design"), phase("b", "Frames"), phase("c", "Soil", "Soil in"), phase("d", "Planting"), phase("e", "Party")],
+        [phase("a", "Design"), phase("b", "Frames"), phase("c", "Soil", "Soil in"), phase("d", "Planting"), phase("m", "Music"), phase("e", "Party")],
         [
             step("a1", "a", "Sketch", "done"),
             step("a2", "a", "Guest list", "done"),
@@ -160,7 +166,9 @@ def skipping() -> Data:
             step("c1", "c", "Order", "active", "b2"),
             step("c2", "c", "Spread", "todo", "c1"),
             step("d1", "d", "Plant", "todo", "c2 x1"),
-            step("e1", "e", "Invite", "todo", "a2 d1"),
+            step("m1", "m", "Find a band", "active"),
+            step("m2", "m", "Book it", "todo", "m1"),
+            step("e1", "e", "Invite", "todo", "a2 d1 m2"),
             step("x1", "b", "Seeds", "todo"),
             step("e2", "e", "Bake", "todo", "b5"),
         ],
@@ -208,7 +216,12 @@ def nothing() -> Data:
 
 def empty_phases() -> Data:
     phases = [phase("a", "First"), phase("b", "Not thought about yet", "Someday"), phase("c", "Second")]
-    return record("empty-phases", "Phases without steps", phases, [step("a1", "a", "Dig", "active"), step("c1", "c", "Sow", after="a1")])
+    return record(
+        "empty-phases",
+        "Phases without steps",
+        phases,
+        [step("a1", "a", "Dig", "active"), step("c1", "c", "Sow", after="a1")],
+    )
 
 
 ALL = (garden, statuses, side_by_side, skipping, many, long_labels, nothing, empty_phases)
@@ -228,12 +241,28 @@ def random_record(seed: int) -> Data:
             after |= set(r.sample(outside, min(len(outside), int(r.random() * 1.7))))
             name, waits, title = f"s{len(steps)}", " ".join(sorted(after)), _words(r, 48)
             if r.random() < 0.5:
-                stages = r.choice(("todo todo todo", "done active todo", "done done failed", "done done todo active", "done done done"))
+                stages = r.choice(
+                    (
+                        "todo todo todo",
+                        "done active todo",
+                        "done done failed",
+                        "done done todo active",
+                        "done done done",
+                    )
+                )
                 steps.append(build(name, at["id"], title, stages, waits))
                 if "failed" in stages or "todo active" in stages:
                     steps[-1]["failure"] = _words(r, 140)
             else:
-                steps.append(step(name, at["id"], title, r.choice(("todo", "todo", "active", "done", "done", "blocked", "parked", "dropped")), waits))
+                steps.append(
+                    step(
+                        name,
+                        at["id"],
+                        title,
+                        r.choice(("todo", "todo", "active", "done", "done", "blocked", "parked", "dropped")),
+                        waits,
+                    )
+                )
     r.shuffle(steps)
     return record(f"random-{seed}", _words(r, 60), phases, steps)
 

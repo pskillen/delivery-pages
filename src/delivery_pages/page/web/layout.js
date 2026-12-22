@@ -29,8 +29,9 @@ export function arrange(delivery, opened, columns) {
   const shown = new Map(phases.map((p) => [p.id, showPhase(p, stepsIn(delivery, p), opened, columns)]));
   const rows = [...ranks, ...empty].map((ids, n) => ({ key: `row-${n}`, lines: pack(ids.map((id) => shown.get(id)), columns) }));
   const rowOf = new Map(rows.flatMap((row) => row.lines.flat().map((p) => [p.id, row.key])));
-  const between = reduce(links).map(([a, b]) => [rowOf.get(a), rowOf.get(b)]);
-  return { rows, routes: route(rows.map((row) => [row.key]), between) };
+  // Several phases in one row may wait on the same row. One arrow says so.
+  const between = new Map(reduce(links).map(([a, b]) => [rowOf.get(a), rowOf.get(b)]).map((link) => [link.join(), link]));
+  return { rows, routes: route(rows.map((row) => [row.key]), [...between.values()]) };
 }
 
 function showPhase(phase, steps, opened, columns) {

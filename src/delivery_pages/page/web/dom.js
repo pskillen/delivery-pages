@@ -16,13 +16,14 @@ export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-function day(at) {
-  const year = at.getFullYear() === new Date().getFullYear() ? "" : ` ${at.getFullYear()}`;
-  return `${at.getDate()} ${MONTHS[at.getMonth()]}${year}`;
-}
+const day = (at) => `${at.getDate()} ${MONTHS[at.getMonth()]}`;
 const clock = (at) => `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`;
 
-export const when = (text) => `${day(new Date(text))}, ${clock(new Date(text))}`;
+export function when(text) {
+  const at = new Date(text);
+  const year = at.getFullYear() === new Date().getFullYear() ? "" : ` ${at.getFullYear()}`;
+  return `${day(at)}${year}, ${clock(at)}`;
+}
 
 /** The time today, or the day before that. */
 export function shortWhen(text) {
