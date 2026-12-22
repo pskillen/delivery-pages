@@ -309,13 +309,15 @@ def _clock(answer: Data) -> str:
 def _stays(old: Data, new: Data, is_ok: bool) -> bool:
     """Whether what is there is the later one.
 
-    A Yes to an OK takes the place of anything else only if it is later beyond doubt: by the server's reckoning and by
-    the page's own clock too. Anything else takes the place of a Yes if it is later by either.
+    A Yes to an OK takes the place of anything else only if it is later beyond doubt: by the server's reckoning, which
+    counts the time a request was under way as if the answer came later, and by the page's own clock too. Anything else
+    takes the place of a Yes if it is later by either.
     """
     by_us = moment(new["at"]) - moment(old["at"])
     if not is_ok or (old.get("value") == w.YES) == (new.get("value") == w.YES) or old["by"] == new["by"] == w.AGENT:
         return by_us < timedelta()
-    by_page = moment(_clock(new)) - moment(_clock(old)) if old["by"] == new["by"] else by_us
+    # What chat says has the server's time, and no clock of its own.
+    by_page = moment(_clock(new)) - moment(_clock(old)) if new["by"] == w.PAGE else by_us
     if new.get("value") == w.YES:
         return min(by_us, by_page) <= timedelta()
     return max(by_us, by_page) < timedelta()
