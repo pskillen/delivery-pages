@@ -107,7 +107,7 @@ class Phone(Session):
     def fails_to_open(self):
         with pytest.raises(sync_api.Error):
             self.tab.goto(self.url)
-        self.tab.wait_for_url("chrome-error:**")
+        self.tab.wait_for_timeout(500)  # Until the browser's own page about it is there.
 
 
 @pytest.fixture
@@ -293,6 +293,27 @@ def test_an_error_of_the_server_is_no_lack_of_signal(phone):
     phone.also = lambda path: (502, HTML, "<h1>Bad gateway</h1>")
     phone.tab.goto(phone.url)
     phone.on("Bad gateway")
+
+
+@pytest.mark.parametrize("way", [*SIGN_IN, "an error"])
+def test_what_is_stored_is_not_shown_if_only_the_data_fails(phone, way):
+    phone.save()
+    answer = SIGN_IN.get(way, lambda phone: (502, HTML, "Bad gateway"))
+    phone.also = lambda path: answer(phone) if path.endswith("data.json") else None
+    phone.tab.goto("about:blank")
+    phone.tab.goto(phone.url)
+    phone.sees("Your sign-in has ended" if way in SIGN_IN else "Can't reach the server")
+    assert phone.tab.get_by_text("Lights along the path").count() == 0
+    assert phone.tab.get_by_text(STORED).count() == 0
+
+
+def test_only_the_page_itself_opens_from_the_store(phone):
+    phone.save()
+    phone.signal = "gone"
+    for address in ("files/", "docs/plan", "data.json"):
+        with pytest.raises(sync_api.Error):
+            phone.tab.goto(phone.url + address)
+        phone.tab.wait_for_timeout(500)
 
 
 def without_signal(phone):

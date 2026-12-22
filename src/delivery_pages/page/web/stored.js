@@ -85,7 +85,8 @@ async function isComplete() {
 /** All of it has to come before any is stored. The page goes last, so that one never lacks its files. */
 async function fetchAll(store) {
   const [page, ...rest] = await Promise.all([fetched(HERE, "text/html"), ...files.map((path) => fetched(path, TYPES[path.split(".").pop()]))]);
-  if (!isMine(await page.clone().text())) throw new Missing("there is another version of this page. Reload it first");
+  const html = await page.clone().text();
+  if (!isMine(html)) throw new Missing(/\/web\/[0-9a-f]{16}\/app\.js/.test(html) ? "there is another version of this page. Reload it first" : LATE);
   await Promise.all(files.map((path, n) => store.put(path, rest[n])));
   await store.put(HERE, page);
   const wanted = [DATA, HERE, ...files];
