@@ -813,3 +813,23 @@ def test_a_finished_delivery_says_whether_its_folder_can_go(tmp_path, tab):
         tab.goto(f"http://127.0.0.1:{port}/allotment/herb-garden/docs/plan")
         tab.locator(".diagram img").wait_for()
         assert tab.evaluate("document.querySelector('.md img').naturalWidth") == 1
+
+
+def test_a_guided_ask_is_shown_as_text(tab, site):
+    """The questions and answers so far. Nothing to answer with yet."""
+    tab.goto(f"{site}allotment/guided-tests/")
+    assert "6 questions on 2.1, 4 of 8 answered" in tab.locator(".needs-c").inner_text()
+    tab.locator(".needs-c").get_by_role("link").or_(tab.locator(".needs-c").get_by_role("button")).first.click()
+    sheet = tab.locator("dialog[open]")
+    text = sheet.inner_text()
+    for part in (
+        "Wait until dark.",
+        "Front: Yes",
+        "Back: No (not what was expected). After a minute",
+        "By the greenhouse: no answer yet",
+        "Not sure (from chat)",
+        "Merge PR 12 into main and deploy it to the test site?",
+        "Also noticed: WWW",
+    ):
+        assert part in text, part
+    assert sheet.locator("input, textarea, select").count() == 0

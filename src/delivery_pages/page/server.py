@@ -1,6 +1,7 @@
-"""The web server. It has no login and never changes a delivery. It sends only relative addresses.
+"""The web server. It has no login for reading, and sends only relative addresses.
 
-All it writes is when you last looked, and copies of finished deliveries.
+All it writes is when you last looked, copies of finished deliveries and, if the settings allow it, answers to guided
+asks. `writing` has the last.
 """
 
 import glob
@@ -27,6 +28,7 @@ from .archive import Archive, Keeper
 from .looked import Looked
 from .reading import Reading
 from .records import Records, checked_pattern
+from .writing import Answering, Writer
 
 HEADERS = {
     "Content-Security-Policy": (
@@ -46,6 +48,7 @@ log = logging.getLogger(__name__)
 
 
 def create(settings: Settings, cwd: Path) -> FastAPI:
+    answering = Answering(settings)
     patterns = settings.records or (glob.escape(str(repo_root(cwd) / settings.folder)) + "/*",)
     state = Path(settings.state).expanduser()
     archive = Archive(state / "archive", settings.archive_limit * 1_000_000)
@@ -145,7 +148,14 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
         before = looked.before(f"{repo}/{slug}")
         found = entries(repo, slug)
         kept = archive.told(found[0]) if found[0].delivery.finished else None
-        return as_json(request, view.delivery(found, records.named, before, settings.quiet_hours, kept))
+        told = answering.told(request, found[0])
+        return as_json(request, view.delivery(found, records.named, before, settings.quiet_hours, kept, told))
+
+    writer = Writer(answering, records)
+
+    @app.post("/{repo}/{slug}/answers")
+    async def answer(repo: str, slug: str, request: Request) -> Response:
+        return await writer.post(request, lambda: entries(repo, slug))
 
     @app.post("/{repo}/{slug}/looked", status_code=204)
     def look(repo: str, slug: str, request: Request) -> None:

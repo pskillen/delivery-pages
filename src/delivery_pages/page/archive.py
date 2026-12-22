@@ -22,7 +22,7 @@ from typing import Any, BinaryIO
 
 from .. import files, store, versions
 from ..model import Delivery
-from ..words import RECORD_NAME
+from ..words import RECORD_NAME, RESULTS_NAME
 from . import records
 from .records import Entry, Records
 from .sealed import LARGEST as LARGEST_MOCK_UP
@@ -405,6 +405,8 @@ def _published(entry: Entry) -> list[str]:
     """The published documents, what they are made of, and the copies of all their versions."""
     source = entry.path.parent
     found = dict.fromkeys(_shown_docs(entry))
+    if any(ask.questions for ask in entry.delivery.asks) and (source / RESULTS_NAME).exists():
+        found[RESULTS_NAME] = None
     for path in list(found):
         found |= dict.fromkeys(_parts(source, path))
     return [*found, *sorted(_copies(source))]

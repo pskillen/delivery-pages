@@ -30,7 +30,7 @@ export function stepSheet(delivery, step) {
     pill(step.status),
     h("h2", { id: "sheet-title" }, step.title),
     h("div", { class: "mut" }, phase.title),
-    asks.map(ask),
+    asks.map((a) => (a.guided ? guidedAsk(delivery, a) : ask(a))),
     step.outcome && h("p", {}, step.outcome),
     h(
       "dl",
@@ -58,6 +58,31 @@ function ask(a) {
     a.state === "open" && a.recommend && h("p", {}, "Recommended: ", h("b", {}, a.recommend)),
     a.answer && h("p", {}, "You answered: ", h("b", {}, a.answer)),
   );
+}
+
+/** An ask with questions, and what has been answered so far, as text. */
+function guidedAsk(delivery, a) {
+  const { guided } = a;
+  const noticed = delivery.noticed.filter((n) => n.revision === guided.revision);
+  const about = [guided.revision && `On ${guided.revision}`, `${guided.answered} of ${guided.asked} answered`, guided.unread && "not read by an agent yet"];
+  return h(
+    "div",
+    { class: "asked" },
+    h("p", {}, h("b", {}, a.text), a.why && [h("br"), a.why]),
+    guided.setup && h("p", {}, guided.setup),
+    h("p", { class: "mut" }, about.filter(Boolean).join(" · ")),
+    h("ul", { class: "questions" }, guided.questions.map((q) => h("li", {}, q.text, q.rows.map((row) => answerLine(row))))),
+    noticed.map((n) => h("p", {}, "Also noticed: ", n.note)),
+  );
+}
+
+const STANDING = { ok: "this is an OK", "not-expected": "not what was expected", "ok-lapsed": "no longer an OK" };
+
+function answerLine({ name, asked, answer, others, fine_before }) {
+  const label = name && `${name}: `;
+  if (!answer) return h("div", { class: "mut" }, label, asked ? "no answer yet" : fine_before ? `fine on ${others[0].revision ?? "an earlier try"}` : "not asked again");
+  const extra = [STANDING[answer.standing], answer.from_chat && "from chat"].filter(Boolean).join(", ");
+  return h("div", {}, label, h("b", {}, answer.said), extra && ` (${extra})`, answer.note && `. ${answer.note}`);
 }
 
 function stageLine([name, state], rounds) {
