@@ -583,6 +583,14 @@ def test_links_between_notes(client, garden):
     assert 'href="soil.md"' in client.get(f"{GARDEN}/files/reports/").text
 
 
+def test_a_link_to_the_folder_itself_leads_to_the_page(client, garden):
+    html = article(show(client, garden, "[files](..) [too](../) [reports](../reports)"))
+    for address in re.findall(r'href="([^"]*)"', html)[:2]:
+        answer = client.get(str(client.base_url.join(f"{GARDEN}/docs/plan").join(address)))
+        there = client.base_url.join(f"{GARDEN}/files/").join(answer.headers["location"])
+        assert (answer.status_code, str(there)) == (307, f"http://localhost{GARDEN}/#documents")
+
+
 def test_one_title_and_the_contents(client, garden):
     html = show(client, garden, "# Another title\n\n## One\n\n### In one\n\n## `Two` & *three*\n\n## One\n")
     assert html.count("<h1") == 1
@@ -883,7 +891,7 @@ def test_nothing_else_is_served(client, garden, tmp_path):
         ".env", ".hidden/a.md", "secrets.json", "run.py", "clone/README.md", "clone/.git/HEAD", "clone/", "clone",
         "src/a.md", "key.pem", "out.md", "out/hush.md", "out/", "%2e%2e/%2e%2e/%2e%2e/outside/hush.md",
         "docs/..%2f..%2f..%2f..%2foutside%2fhush.md",
-        "%2fetc%2fpasswd", "/etc/passwd", "a%00.md", ".versions/", ".delivery.yaml.lock", "", "x" * 3000 + ".md",
+        "%2fetc%2fpasswd", "/etc/passwd", "a%00.md", ".versions/", ".delivery.yaml.lock", "x" * 3000 + ".md",
     ):  # fmt: skip
         answer = client.get(f"{GARDEN}/files/{path}")
         assert answer.status_code == 404, path

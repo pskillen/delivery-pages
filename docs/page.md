@@ -71,8 +71,10 @@ to which delivery, with the new address as a browser sees it, prefix included:
 forwards = ["/notes/herb-garden=/deliveries/allotment/herb-garden"]
 ```
 
-Then `/notes/herb-garden/plans/beds.md` leads to that file, as a published document if it is one, and
-`/notes/herb-garden/` and its `PROGRESS.md` lead to the delivery's page. The proxy must pass the old addresses on whole:
+Then `/notes/herb-garden/plans/beds.md` leads to that file, as a published document if it is one, and `/notes/herb-garden/`
+and its `PROGRESS.md` lead to the delivery's page. If a delivery here has the same address, that comes first. In
+`DELIVERY_FORWARDS` a `:` separates one forward from the next, so one that leads to a full `https://` address can only stand
+in the settings file. The proxy must pass the old addresses on whole:
 
 ```nginx
 location /notes/herb-garden/ {

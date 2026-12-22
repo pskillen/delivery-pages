@@ -547,12 +547,40 @@ def test_an_old_address_opens_the_document(garden, tmp_path):
     assert client.get("/notes/other/docs/plan.md").status_code == 404
 
 
-@pytest.mark.parametrize(
-    "text", ["/notes/herbs", "notes=/a/b", "/notes/{x}=/a/b", "/=/a/b", "/a=javascript:x", "/a=//b"]
-)
+@pytest.mark.parametrize("text", ["/notes/herbs", "notes=/a/b", "/=/a/b", "/a=javascript:x", "/a=//b"])
 def test_a_forward_that_makes_no_sense(tmp_path, text):
     with pytest.raises(Refused, match="must look like"):
         start(tmp_path, forwards=(text,))
+
+
+@pytest.mark.parametrize(
+    "forwards",
+    [
+        ("/a=/a",),
+        ("/a/=/a/b",),
+        ("/a=/b/c", "/b=/a/c"),
+        ("/a=/b", "/b=/c"),
+    ],
+)
+def test_forwards_that_lead_to_an_old_address(tmp_path, forwards):
+    with pytest.raises(Refused, match="which is an old address itself"):
+        start(tmp_path, forwards=forwards)
+
+
+@pytest.mark.parametrize("old", ["/app.js", "/page.css", "/data.json", "/diagrams"])
+def test_a_forward_never_takes_what_the_page_needs(tmp_path, old):
+    with pytest.raises(Refused, match="which the page needs itself"):
+        start(tmp_path, forwards=(f"{old}=/a/b",))
+
+
+def test_a_delivery_comes_before_an_old_address(garden, tmp_path):
+    client = start(tmp_path, forwards=("/allotment=/x", "/allotment/pond=/y/pond"))
+    assert client.get(f"{GARDEN}/").status_code == 200
+    assert client.get(f"{GARDEN}/files/gone.md").status_code == 404
+    assert client.get("/allotment/notes/a.md").headers["location"] == "/x/files/notes/a.md"
+    assert client.get("/allotment/pond/a.md").headers["location"] == "/y/pond/files/a.md"
+    put(tmp_path, invented.settled() | {"delivery": "pond", "title": "Dig a pond"})
+    assert client.get("/allotment/pond/").status_code == 200
 
 
 def test_the_archive_is_beside_what_the_page_remembers(tmp_path):

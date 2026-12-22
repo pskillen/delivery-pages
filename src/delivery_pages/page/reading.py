@@ -81,6 +81,8 @@ class Reading:
         root, d = entry.path.parent, entry.delivery
         clean = path.strip("/")
         up = "../" * (path.count("/") + 1)
+        if clean in ("", "."):  # As a link to the delivery's own folder says it.
+            return RedirectResponse(f"{up}#documents", 307)
         doc = next((doc for doc in d.docs if doc.path == clean), None)
         now = request.query_params.keys() & {"now", *MOCK_UP}
         if doc and not now and not clean.lower().endswith(tuple(files.MEDIA)):

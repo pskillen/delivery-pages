@@ -6,7 +6,7 @@ All it writes is when you last looked, and copies of finished deliveries.
 import glob
 import logging
 import re
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from importlib.resources import files
 from pathlib import Path
@@ -15,6 +15,7 @@ from urllib.parse import quote
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from ..find import repo_root
@@ -38,6 +39,7 @@ HEADERS = {
 }
 WEB = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
 OVERVIEW = "PROGRESS.md"  # What `delivery show --markdown` writes, and what people wrote by hand before.
+OWN = ("/data.json", "/diagrams")
 THIS_MACHINE = ("localhost", "127.0.0.1", "[::1]")
 
 log = logging.getLogger(__name__)
@@ -51,6 +53,7 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
     reading = Reading()
     looked = Looked(state)
     hosts = {h.lower() for h in (*THIS_MACHINE, *settings.allowed_hosts)}
+    old_addresses = forwards(settings.forwards)
 
     @asynccontextmanager
     async def life(app: FastAPI) -> AsyncIterator[None]:
@@ -71,7 +74,7 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
             response: Response = PlainTextResponse(text, status_code=421)
         else:
             try:
-                response = await answer(request)
+                response = await run_in_threadpool(forwarded, request) or await answer(request)
             except Exception:  # Answered here, because an answer made further out would lack the headers.
                 log.exception("can't answer %s", request.url.path)
                 response = PlainTextResponse("Something went wrong. The server's log says what.\n", status_code=500)
@@ -87,10 +90,20 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
             raise HTTPException(503, f"The record of {repo}/{slug} is broken. What's wrong: {wrong}.")
         raise HTTPException(404, f"There is no delivery called {repo}/{slug}.")
 
-    for old, new in forwards(settings.forwards):
-        to_page, to_file = forward(new)
-        app.get(old)(to_page)
-        app.get(f"{old}/{{path:path}}")(to_file)
+    def forwarded(request: Request) -> Response | None:
+        """Sends whoever comes for an old note to the same file here. The browser takes along any `#part` by itself."""
+        path = request.scope["path"]
+        for old, new in old_addresses.items():
+            if path != old and not path.startswith(f"{old}/"):
+                continue
+            repo, _, slug = path.strip("/").partition("/")
+            if records.named(repo, slug.partition("/")[0]):
+                return None  # A delivery here comes before an old address.
+            rest = path[len(old) + 1 :]
+            # The page itself has taken the place of the old overview.
+            to = f"{new}/" if rest in ("", OVERVIEW) else f"{new}/files/{quote(rest)}"
+            return RedirectResponse(to, 302)
+        return None
 
     @app.exception_handler(404)
     @app.exception_handler(503)
@@ -164,29 +177,24 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
     return app
 
 
-def forwards(given: tuple[str, ...]) -> Iterator[tuple[str, str]]:
+def forwards(given: tuple[str, ...]) -> dict[str, str]:
+    """Where each old address leads, the longest first."""
+    found = {}
     for text in given:
         old, equals, new = (part.strip().rstrip("/") for part in text.partition("="))
         if (
             not equals
-            or not re.fullmatch(r"(/[^/{}\s]+)+", old)
+            or not re.fullmatch(r"(/[^/\s]+)+", old)
             or not re.fullmatch(r"(https?://[^/\s]+)?(/[^/\s]+)+", new)
         ):
             raise Refused(f'the forward {text!r} must look like "/notes/pond=/deliveries/garden/pond"')
-        yield old, new
-
-
-def forward(new: str) -> tuple[Callable[[], Response], Callable[[str], Response]]:
-    """Sends whoever comes for an old note to the same file here. The browser takes along any `#part` by itself."""
-
-    def to_page() -> Response:
-        return RedirectResponse(f"{new}/", 302)
-
-    def to_file(path: str) -> Response:
-        # The page itself has taken the place of the old overview.
-        return to_page() if path in ("", OVERVIEW) else RedirectResponse(f"{new}/files/{quote(path)}", 302)
-
-    return to_page, to_file
+        if old in OWN or (files(__package__) / "web" / old[1:]).is_file():
+            raise Refused(f"the forward {text!r} would take the place of {old}, which the page needs itself")
+        found[old] = new
+    for old, new in found.items():
+        if around := next((o for o in found if f"{new}/".startswith(f"{o}/")), None):
+            raise Refused(f'the forward "{old}={new}" leads to {around}, which is an old address itself')
+    return dict(sorted(found.items(), reverse=True))
 
 
 def _without_port(host: str) -> str:
