@@ -90,10 +90,10 @@ location /notes/herb-garden/ {
 
 ## Answering on the page
 
-A [guided ask](commands.md#guided-asks-having-something-tried) can take its answers from the page. For now the page itself
-only shows the questions and answers as text; [the address that takes answers](answering.md) is there for the screens to
-come. It is the one address that changes a delivery, and it can only add or replace answers to guided asks. It is off unless
-you say who may use it:
+A [guided ask](commands.md#guided-asks-having-something-tried) can take its answers from the page, on the
+[testing screens](#testing-on-the-page). They go to [the one address](answering.md) that changes a delivery, which can only
+add or replace answers to guided asks. It is off unless you say who may use it. Whoever may not answer sees the questions and
+answers as text:
 
 | `answering` | Who may answer |
 |---|---|
@@ -121,6 +121,30 @@ These lines are marked "from chat" in the results. An answer is as good as the m
 
 **Upgrade first.** Upgrade the command and the page's server together, before anyone writes a guided ask. Add these settings
 after that, as an older version refuses a settings file with names it doesn't know.
+
+## Testing on the page
+
+**Start testing**, under Needs you, goes through the open questions one at a time.
+
+- **First it asks which revision you have**, and says where that shows. If it is another one, pick it or type what it shows.
+  Answers about it are kept apart, and the questions stay open for the agent to decide about.
+- **An answer as expected moves on by itself.** Any other stays, and asks what happened. A note is always optional. Not sure
+  means that you tried and couldn't say, and Skip that you didn't try.
+- **Change** takes you back to your last answer, and All questions shows every one. The browser's Back goes back one screen.
+  What you typed without saving is saved when you leave the question, or stays in its box if it can't be.
+- **OK to go ahead** shows the whole of what is asked. Only a Yes there is permission, and only for what it says. It is never
+  part of "I'm not testing the other 4", and shows as given only once the server has it.
+- **Copy for the agent** gives you a line to paste into the agent's chat, with the path of the results file and every OK in
+  full. It shows once all your answers have arrived. You can stop early and copy what there is.
+- **A new revision** asks again only what wasn't fine. If one arrives while you are testing, your answers stay with the one you
+  have, and the page says that there is a newer one.
+
+**How this revision is doing** and **All results** compare what was found, also for those who may not answer.
+
+**When it can't send.** The page needs a signal to open. Once open, it keeps each answer in the browser's storage until the
+server has it, says how many are "not sent yet", and tries again by itself while it is open. Reloading or closing it loses
+nothing. When your sign-in at a proxy has ended, it says so and offers to sign in again. Answers that can't count any more,
+such as to a question that was withdrawn or on a finished delivery, stay with the reason until you copy or remove them.
 
 ## What it shows
 
