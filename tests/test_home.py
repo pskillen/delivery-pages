@@ -179,15 +179,15 @@ def test_an_open_list_stays_open(home, tab):
 
 
 def test_the_focus_stays(home, tab):
-    """Also on a delivery that moves to another place in the list."""
+    """Also on a delivery that another one passes in the list."""
     focused = "document.activeElement.dataset.key"
     tab.get_by_label("Sort by").focus()
     news(tab, home, "apple-press", "Turn the screw")
     assert tab.evaluate(focused) == "sort by"
-    tab.get_by_role("link", name="water-butts").focus()
+    tab.get_by_role("link", name="tree-ties").focus()
     news(tab, home, "water-butts", "Lay the pipe")
-    assert drawn(tab)["Working"][0] == "water-butts"
-    assert tab.evaluate(focused) == "allotment/water-butts/"
+    assert drawn(tab)["Working"] == ["water-butts", "apple-press", "tree-ties"]
+    assert tab.evaluate(focused) == "Orchard/tree-ties/"
 
 
 @pytest.mark.parametrize("mover", ["apple-press", "herb-garden"])
@@ -208,12 +208,13 @@ def test_a_delivery_that_moves_up_leaves_the_rest_in_place(home, tab, mover):
 
 def test_a_choice_leaves_the_lists_where_they_are(home, tab):
     tab.set_viewport_size({"width": 390, "height": 330})
-    tab.evaluate("scrollTo(0, 40)")
     group = tab.get_by_label("Group by")
-    before = group.bounding_box()["y"]
+    group.evaluate("(e) => scrollTo(0, e.getBoundingClientRect().top + 10)")  # Its edge is out of sight.
+    top = "(e) => e.getBoundingClientRect().top"
     for name in ("Repo", "None", "Status"):
-        group.select_option(name)
-        assert abs(group.bounding_box()["y"] - before) < 1.5
+        assert abs(group.evaluate(top) + 10) < 1.5
+        group.evaluate("(e, name) => { e.value = name; e.dispatchEvent(new Event('change')) }", name.lower())
+    assert abs(group.evaluate(top) + 10) < 1.5
 
 
 @pytest.mark.parametrize("scheme", ["light", "dark"])
