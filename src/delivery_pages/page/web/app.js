@@ -20,7 +20,7 @@ let data = null;
 let text = ""; // `data` as it came, to tell whether anything has changed.
 let trouble = null; // Why what is shown may be out of date.
 let failures = 0;
-let drawnNotes = "";
+let drawnTimely = "";
 let redrawLines = () => {};
 
 // What the reader has done. `opened` is kept for when they come back from a document.
@@ -72,7 +72,7 @@ async function load() {
     failures += 1;
     if (failures > 1) trouble = "Can't reach the server, so this may be out of date. If this stays, reload the page.";
   }
-  if (notes().join() !== drawnNotes) draw();
+  if (timely() !== drawnTimely) draw();
 }
 
 /** A phase the reader can see open stays open, even if the news is that it has finished. */
@@ -110,7 +110,7 @@ document.addEventListener("visibilitychange", keepAsking);
 
 function draw() {
   const place = whereIsTheReader();
-  drawnNotes = notes().join();
+  drawnTimely = timely();
   const parts = !data ? [h("div", { class: "note" }, trouble)] : isHome ? homePage() : deliveryPage();
   app.replaceChildren(...parts.flat(Infinity).filter(Boolean));
   redrawLines();
@@ -154,6 +154,9 @@ function open(key, on) {
   remember();
   draw();
 }
+
+/** Everything shown that can change while the data stays the same. */
+const timely = () => JSON.stringify([notes(), isHome && data?.deliveries.map(quietFor)]);
 
 /** Things to know about the page as a whole. */
 function notes() {

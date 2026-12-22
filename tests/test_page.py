@@ -288,6 +288,18 @@ def test_gone_quiet(tmp_path, tab):
         assert tab.locator(".note").count() == 0
 
 
+@pytest.mark.parametrize("address", ["", "allotment/herb-garden/"])
+def test_an_open_page_goes_quiet(tmp_path, tab, address):
+    put(tmp_path, invented.garden() | {"updated": store.now()})
+    with running(settings(tmp_path)) as port:
+        tab.clock.install()
+        tab.goto(f"http://127.0.0.1:{port}/{address}")
+        tab.get_by_text("herb-garden").first.wait_for()
+        assert tab.get_by_text("quiet").count() == 0
+        tab.clock.fast_forward("03:00:00")
+        tab.get_by_text("quiet for 3 hours" if not address else "nothing has changed for 3 hours").wait_for()
+
+
 def test_waiting_for_another_delivery_is_not_quiet(tmp_path, tab):
     theirs = invented.step("roof", "p", "Their part", "active", kind="external", external="shed/roof")
     put(tmp_path, invented.record("main", "Main", [invented.phase("p", "P")], [theirs], updated="2020-04-02T15:20Z"))
