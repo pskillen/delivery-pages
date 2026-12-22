@@ -314,6 +314,47 @@ def tested() -> Data:
     )
 
 
+def trying() -> Data:
+    """Guided asks for somebody to answer: each type of question on a revision, and an OK about none."""
+    lights, lights_ask = owner("lights", "all", "Try the lights")
+    merge, merge_ask = owner("merge", "all", "Merge the new lamps")
+    del lights_ask["recommend"], merge_ask["recommend"]
+    counted = {"id": "q3", "text": "How many lamps are lit?", "type": "number", "min": 0, "max": 60}
+    counted |= {"expect": "1 or more"}
+    counted["seal"] = guided.seal(Question.of(counted))
+    questions = [
+        {"id": "q1", "text": "Do the lights come on?", "rows": ["Front", "Back"]},
+        {"id": "q2", "text": "Does the gate stick?", "expect": "no"},
+        counted,
+        {"id": "q4", "text": "What colour is the porch?", "pick": ["Red", "Green"], "expect": "Red"},
+        {"id": "q5", "text": "What does the label say?", "type": "text"},
+        {"id": "q6", "text": "How far off is the timer?", "type": "number", "min": -30, "max": 30, "unit": "min"},
+    ]
+    lights_ask |= {"text": "Try the new lights", "setup": "Wait until dark.", "revision": "2.1", "questions": questions}
+    request = {"id": "q1", "text": "Merge PR 12 into main and deploy it to the test site?", "type": "ok"}
+    merge_ask |= {"why": "The lamps are ready.", "questions": [request]}
+    old = {"ask": "lights", "q": "q3", "revision": "2.0", "value": 0, "note": "All dark", "by": "agent"}
+    return record(
+        "path-lights",
+        "Lights along the path",
+        [phase("all", "Lights")],
+        [lights, merge],
+        asks=[lights_ask, merge_ask],
+        updated="2025-04-02T15:20Z",
+        revisions=[
+            {"id": "2.0", "title": "The first lamps", "on": "the shed", "added": "2025-04-01T08:00Z"},
+            {
+                "id": "2.1",
+                "title": "Brighter lamps",
+                "on": "the shed",
+                "look": "On the inside of the door",
+                "added": "2025-04-02T08:00Z",
+            },
+        ],
+        answers=[old | {"at": "2025-04-01T20:00:00Z"}],
+    )
+
+
 ALL = (garden, statuses, side_by_side, skipping, many, long_labels, nothing, empty_phases, tested)
 
 
