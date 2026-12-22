@@ -213,7 +213,11 @@ def test_only_the_page_its_files_and_its_data_are_stored(phone):
 BAD = {
     "a redirect": lambda path: (302, {"Location": "http://127.0.0.1:9/"}, ""),
     "a sign-in page": lambda path: (200, HTML, "<h1>Sign in</h1>"),
-    "refused": lambda path: (401, {"Content-Type": "text/javascript"}, "no"),
+    "refused": lambda path: (
+        401,
+        {"Content-Type": "image/svg+xml" if path.endswith("svg") else "text/javascript"},
+        "no",
+    ),
     "an error": lambda path: (502, HTML, "Bad gateway"),
 }
 
@@ -494,6 +498,9 @@ def test_a_faulty_worker_can_be_switched_off_from_the_server(phone, monkeypatch,
     phone.sees("path-lights")
     assert not opens(), "it stays as long as the server gives it out"
     phone.serve(answering="off")
+    another = phone.context.new_page()  # A tab left open on the delivery doesn't hold it up.
+    if "Response" in fault:
+        another.goto(phone.url)
     phone.tab.goto(home)
     phone.is_clean()
     assert opens()
