@@ -103,7 +103,11 @@ def test_a_whole_session(phone):
     assert tab.locator(".go").inner_text() == "Start testing\n2.1 · 7 questions"
     tab.locator(".go").click()
     phone.on("Testing 2.1 on the shed")
-    for text in ("Is that what's on the shed?", "Where it shows: On the inside of the door", "Testing needs a signal"):
+    for text in (
+        "Is that what's on the shed?",
+        "Where it shows: On the inside of the door",
+        "Saved on this phone, so it works without signal.",
+    ):
         phone.sees(text)
     phone.tap("Yes, start")
 

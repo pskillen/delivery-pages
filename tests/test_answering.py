@@ -175,6 +175,7 @@ def test_a_token_that_proves_nothing(away, record, made):
         "may": False,
         "why_not": "sign-in",
         "file": None,
+        "store": False,
     }
 
 
@@ -248,7 +249,7 @@ def test_off_is_the_default_and_refuses_every_write(tmp_path, record):
         answer = send(page, one(page), headers=headers | {"Host": "localhost"})
         assert (answer.status_code, answer.json()["code"]) == (403, "off")
     assert record.read_bytes() == before
-    assert data(page)["answering"] == {"may": False, "why_not": "off", "file": None}
+    assert data(page)["answering"] == {"may": False, "why_not": "off", "file": None, "store": False}
     assert str(tmp_path) not in page.get(f"{TESTED}/data.json").text
 
 
@@ -469,7 +470,7 @@ def test_something_else_was_there(local, record):
 def test_a_finished_delivery_offers_no_answering(local, record):
     finished(record)
     local.app.state.records.look_again()
-    assert data(local)["answering"] == {"may": False, "why_not": "finished", "file": None}
+    assert data(local)["answering"] == {"may": False, "why_not": "finished", "file": None, "store": False}
 
 
 def broken(record):
@@ -566,7 +567,7 @@ def test_the_data_of_a_guided_ask(local, record):
     assert first["rows"][2]["answer"] is None
     assert [q["kind"] for q in told["questions"]] == ["yes-no", "yes-no", "number", "pick", "text", "ok"]
     file = {"path": str(record.parent / "test-results.md"), "current": False}
-    assert data(local)["answering"] == {"may": True, "why_not": None, "file": file}
+    assert data(local)["answering"] == {"may": True, "why_not": None, "file": file, "store": True}
     send(local)
     assert data(local)["answering"]["file"]["current"] is True
 
@@ -599,7 +600,7 @@ def test_a_plain_ask_has_no_questions(tmp_path, local):
     local.app.state.records.look_again()
     shown = local.get("/allotment/herb-garden/data.json").json()
     assert shown["asks"][0]["guided"] is None
-    assert (shown["noticed"], shown["answering"]) == ([], {"may": True, "why_not": None, "file": None})
+    assert (shown["noticed"], shown["answering"]) == ([], {"may": True, "why_not": None, "file": None, "store": False})
 
 
 # --- Many at once ------------------------------------------------------------------------------------------------
@@ -791,7 +792,7 @@ def test_two_records_at_one_address_take_no_answers(tmp_path, local, record):
     said = send(local, answer)
     assert (said.status_code, said.json()["code"]) == (409, "twice")
     assert (record.read_bytes(), copy.read_bytes()) == (before, before)
-    assert data(local)["answering"] == {"may": False, "why_not": "twice", "file": None}
+    assert data(local)["answering"] == {"may": False, "why_not": "twice", "file": None, "store": False}
 
 
 # --- Clocks ------------------------------------------------------------------------------------------------------

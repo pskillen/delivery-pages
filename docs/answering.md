@@ -31,7 +31,7 @@ What a program needs to know to show [guided asks](record.md#guided-asks) and se
     }
   }],
   "noticed": [{"ask": "try-lights", "revision": "2.1.0", "note": "The door squeaks", "at": "…", "from_chat": false, "unread": true}],
-  "answering": {"may": true, "why_not": null, "file": {"path": "/…/test-results.md", "current": true}}
+  "answering": {"may": true, "why_not": null, "file": {"path": "/…/test-results.md", "current": true}, "store": true}
 }
 ```
 
@@ -52,6 +52,8 @@ What a program needs to know to show [guided asks](record.md#guided-asks) and se
   `try-again`, `archived`, `finished` or `twice`, as below.
 - **`answering.file`** is where the results file is, for someone who may answer and only if there are guided asks. When
   `current` is false the file doesn't match the record. Sending no answers at all writes it again.
+- **`answering.store`** is true when a guided ask is open here and whoever asked may answer it. The page then
+  [keeps itself on the phone](page.md#testing-without-a-signal).
 
 ### A withdrawn ask
 

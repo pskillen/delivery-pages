@@ -109,7 +109,7 @@ def delivery(
         "archived": entry.archived,
         "kept": kept,
         "noticed": asked.noticed(tests),
-        "answering": answering or {"may": False, "why_not": "off", "file": None},
+        "answering": answering or {"may": False, "why_not": "off", "file": None, "store": False},
     }
 
 

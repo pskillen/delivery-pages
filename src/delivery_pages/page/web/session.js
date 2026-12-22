@@ -3,10 +3,11 @@
 
 import { button, go, heading, LIST, live, may, page, route, toAsk } from "./common.js";
 import { h, patch, plural, shortWhen } from "./dom.js";
-import { keepClear, leave, NOTE, put, noteSpots, question, spread, unsaved } from "./question.js";
+import { holdAgain, keepClear, leave, NOTE, put, noteSpots, question, spread, unsaved } from "./question.js";
 import { mark, resultsPage, WIDE } from "./results.js";
 import { send, sendSoon, WHY, writeFile } from "./sending.js";
 import { copyButton, forgetCopy, notTaken, sent, waitingNote } from "./status.js";
+import { savedLine } from "./stored.js";
 import { clean, isConfirmed, items, message, noteLeft, noticedOn, onOf, revision, round, same } from "./testing.js";
 import * as phone from "./unsent.js";
 
@@ -19,6 +20,7 @@ let seen = {}; // The revision each ask was about when last drawn.
 let choosing = false;
 let chosen = {}; // For a revision asked about, what the person picked but hasn't confirmed.
 let fileTried = 0;
+let noteText = null; // What stands above the screen, if it is the stored page.
 
 export function setUp(app, given) {
   Object.assign(page, given, { refresh });
@@ -52,12 +54,18 @@ export function refresh() {
   follow();
   const { name, kind, parts } = screen();
   const fresh = h("div", {}, parts);
+  const note = page.storedNote(kind === "asking");
+  if (note) fresh.querySelector(".top").after(note);
   noteSpots();
   root.className = `wrap ${kind ?? ""}`;
   if (name === shown) {
+    const moves = noteText !== (note?.textContent ?? null);
     patch(root, fresh);
+    noteText = note?.textContent ?? null;
+    if (moves) holdAgain();
   } else {
     shown = name;
+    noteText = note?.textContent ?? null;
     root.replaceChildren(...fresh.childNodes);
     scrollTo(0, 0);
     keepClear();
@@ -159,7 +167,7 @@ function begin(rev, here = false) {
           h("form", { class: "typed", "data-key": "other", onsubmit: use }, h("input", typing), h("button", { class: "big" }, "Use this")),
         ),
     ),
-    h("p", { class: "mut" }, "Testing needs a signal for now. Answers that can't be sent at once are kept on this phone."),
+    h("p", { class: "mut", "data-key": "saved" }, saved(d), " Answers that can't be sent at once are kept here, and go when there is a signal and this page is open."),
     h(
       "section",
       { class: "card" },
@@ -270,6 +278,9 @@ function alsoNoticed(d, list, rev, several) {
 }
 
 // --- On the overview ---
+
+/** Whether the page will open without a signal. If it is the stored one, it says so already. */
+export const saved = (d) => !page.storedNote() && savedLine(d.answering);
 
 export function startButton(d) {
   const list = items(d);

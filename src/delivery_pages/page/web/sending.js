@@ -36,7 +36,7 @@ export function setUp(whenChanged) {
 }
 
 /** Why what waits isn't being sent, if there is a reason. */
-export const reason = () => (given.may ? trouble : (given.why_not ?? "no-signal"));
+export const reason = () => (given.may ? trouble : (given.why_not ?? trouble ?? "no-signal"));
 export const isBusy = () => busy;
 
 /** Whether the reply comes from a sign-in page in between, and not from this server. */

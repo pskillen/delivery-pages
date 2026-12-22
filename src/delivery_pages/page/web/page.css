@@ -218,7 +218,7 @@ body.testing #app, body:not(.testing) #session { display: none; }
 .go { display: flex; flex-direction: column; justify-content: center; width: 100%; min-height: 60px; padding: 8px 14px; margin: 2px 0 12px; border-radius: 10px; background: var(--need); color: #fff; }
 .go b { font-size: 18px; }
 .go span { font-size: 14px; }
-.need .note { margin: 0 0 12px; }
+.need .note, .need > .mut { margin: 0 0 12px; }
 .held, .saved.held { color: light-dark(#8a5a00, #ffd27a); font-weight: 600; }
 .found { padding: 9px 0; border-top: 1px solid var(--line); }
 h2 + .found, .card > .found:first-child { border: 0; }

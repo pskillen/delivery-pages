@@ -143,18 +143,55 @@ after that, as an older version refuses a settings file with names it doesn't kn
 
 **How this revision is doing** and **All results** compare what was found, also for those who may not answer.
 
-**When it can't send.** The page needs a signal to open. Once open, it keeps each answer in the browser's storage until the
-server has it, says how many are "not sent yet", and tries again by itself while it is open. Reloading or closing it loses
-nothing. When your sign-in at a proxy has ended, it says so and offers to sign in again. Answers that can't count any more,
+**When it can't send**, the page keeps each answer in the browser's storage until the server has it, says how many are "not
+sent yet", and tries again by itself while it is open. Reloading or closing it loses nothing. When your sign-in at a proxy has ended, it says so and offers to sign in again. Answers that can't count any more,
 such as to a question that was withdrawn or on a finished delivery, stay with the reason until you copy or remove them.
+
+## Testing without a signal
+
+Open the delivery once where there is a signal, and wait for "**Saved on this phone, so it works without signal**" under Start
+testing. From then on that delivery opens without a signal too, also after the browser was closed. Open the delivery itself,
+from its tab or a bookmark: the list of all deliveries and the documents aren't saved.
+
+- **Your answers go when there is a signal and the page is open.** A closed page can't send. Open it again when you are back,
+  and wait until it says "✓ Sent".
+- **Without a signal** the page says that it is a stored one, and from when. What agents changed since then shows once the
+  signal is back. An answer that no longer counts, because the question was withdrawn or reworded or the delivery finished,
+  stays with the reason, as above.
+- **With a signal** you always get the live page, or the sign-in page if your sign-in has ended. The stored one is only for when
+  no answer comes: none at all, or none in 8 seconds.
+- **If it can't be saved**, the page says why. Then keep it open while you are out. Browsers allow it only at an `https` address
+  or on `localhost`, and some don't in a private window.
+
+**What is stored on the phone:** this page, its own scripts and styles, and what the page shows about this one delivery
+(`data.json`). Never documents, other deliveries or a sign-in page. Anyone who can use the browser on that phone can read it,
+also after your sign-in has ended.
+
+**For how long:** until there is no open guided ask any more, because all are answered and sent, or withdrawn, or the delivery is
+finished. It goes the next time you open this page or the list of all deliveries with a signal. A copy that hasn't been brought
+up to date for 14 days no longer opens, and is deleted when you next open any page here. The browser may delete it sooner, if
+the phone runs out of room. Answers not sent yet are kept apart from this, without a limit.
+
+**To get rid of it:** answer what is asked, or have the agent withdraw it, and open the page once more with a signal. Or clear
+this site's data in the browser. That also clears answers that haven't been sent, and whatever other sites under the same name
+have stored.
+
+**How it works, and how to turn it off.** A small script that the browser keeps, a service worker, opens the stored page. There
+is one for each delivery that has an open guided ask, at `<repo>/<slug>/worker`, and it sees nothing outside that delivery's
+address. With `answering` off, or nothing guided open, that address gives out a script that deletes the stored page and removes
+itself. Browsers ask for it again at each visit, and so does the list of all deliveries, which no worker sees. So if one ever
+stands in the way, set `answering = "off"`, restart the server, and open that list once with a signal. Don't let a proxy cache
+the address.
 
 ## After an upgrade
 
 - **Each version of the page's own scripts and styles has its own address**, `web/<version>/`, where the version is a sum of
   all those files. Every page names the ones it belongs to. So browsers and proxies may keep these files for good, and a
-  normal reload brings the new version. Pages and data are never kept unasked.
+  normal reload brings the new version. Pages and data are never kept unasked, except to [test without a
+  signal](#testing-without-a-signal).
 - **The server reads these files once, when it starts.** Restart it after an upgrade. It has only its own version, and answers
   404 for any other.
+- **A page stored on a phone** is replaced the next time it is opened with a signal.
 - **An open page notices**, because `data.json` says which version the server has (`page`). It then reloads itself and shows the
   same place. It doesn't while you are testing, have a drawer open, have selected text, or have typed something that isn't
   saved. Then a line with a **Reload** button says that there is a new version, and the page reloads itself when you are done.

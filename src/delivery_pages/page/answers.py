@@ -28,8 +28,9 @@ def count(n: int, what: str) -> str:
 
 def drawn(request: Request, title: str, root: str, kind: str) -> Response:
     """A page that the browser fills in from `data.json`."""
+    files = f' data-files="{" ".join(request.app.state.own.stored)}"' if kind == "delivery" else ""
     body = (
-        f'<div class="wrap" id="app" data-page="{kind}"><p class="mut">Loading…</p></div>'
+        f'<div class="wrap" id="app" data-page="{kind}"{files}><p class="mut">Loading…</p></div>'
         f'<noscript><p class="wrap">This page needs JavaScript to draw the diagram.</p></noscript>'
         f'<script type="module" src="{_own(request, root)}app.js"></script>'
     )
@@ -107,6 +108,12 @@ def mock_up(request: Request, html: str) -> Response:
 
 def diagrams(request: Request) -> Response:
     return _framed(request, *request.app.state.own.diagrams)
+
+
+def worker(request: Request, keeps: bool) -> Response:
+    """The script that opens a delivery without a signal, or the one that removes it. No cache may hold on to either."""
+    content = request.app.state.own.workers[keeps]
+    return Response(content, media_type="text/javascript", headers={"Cache-Control": "no-store"})
 
 
 def _framed(request: Request, content: bytes, policy: str) -> Response:
