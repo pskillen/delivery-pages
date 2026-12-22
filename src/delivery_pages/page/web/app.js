@@ -13,7 +13,8 @@ const TABS = { overview: "Overview", phases: "Phases", documents: "Documents", n
 const app = document.getElementById("app");
 const isHome = app.dataset.page === "home";
 const said = h("p", { class: "sr", role: "status" });
-const dialog = h("dialog", { "aria-labelledby": "sheet-title" });
+const sheet = h("div");
+const dialog = h("dialog", { "aria-labelledby": "sheet-title" }, sheet);
 document.body.append(dialog, said);
 
 let data = null;
@@ -407,19 +408,21 @@ function showStep(id) {
   reader.from = document.activeElement?.closest("[data-key]")?.dataset.key;
   fillSheet();
   if (!dialog.open) dialog.showModal();
-  dialog.firstElementChild.scrollTop = 0;
+  sheet.scrollTop = 0;
 }
 
 function fillSheet() {
   if (!reader.sheet) return;
   const step = data.steps.find((s) => s.id === reader.sheet);
   if (!step) return dialog.close();
-  const place = dialog.firstElementChild?.scrollTop ?? 0;
-  const focused = dialog.contains(document.activeElement);
+  const place = sheet.scrollTop;
+  const focused = sheet.contains(document.activeElement) && document.activeElement !== sheet;
+  const key = document.activeElement?.dataset.key;
   const close = h("button", { type: "button", class: "btn", onclick: () => dialog.close() }, "Close");
-  dialog.replaceChildren(h("div", {}, stepSheet(data, step), close));
-  dialog.firstElementChild.scrollTop = place;
-  if (focused) close.focus({ preventScroll: true });
+  sheet.replaceChildren(...[stepSheet(data, step), close].flat(Infinity).filter(Boolean));
+  sheet.scrollTop = place;
+  const same = key && sheet.querySelector(`[data-key="${CSS.escape(key)}"]`);
+  if (focused) (same || close).focus({ preventScroll: true });
 }
 
 dialog.addEventListener("click", (event) => event.target === dialog && dialog.close());

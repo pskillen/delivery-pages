@@ -75,10 +75,10 @@ function agent(run) {
 
 function owner(step) {
   if (!step.external_known) return step.external;
-  return h("a", { href: `../../${step.external}/` }, step.external);
+  return h("a", { href: `../../${step.external}/`, "data-key": "owner" }, step.external);
 }
 
 function pullRequest(url) {
   const number = url.match(/\/(?:pull|merge_requests)\/(\d+)/)?.[1];
-  return h("a", { href: url, target: "_blank", rel: "noopener noreferrer" }, number ? `#${number}` : "Pull request");
+  return h("a", { href: url, "data-key": `pr ${url}`, target: "_blank", rel: "noopener noreferrer" }, number ? `#${number}` : "Pull request");
 }

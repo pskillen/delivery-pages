@@ -236,6 +236,22 @@ def test_an_open_sheet_stays_open_and_changes(garden, tab):
     tab.get_by_role("dialog").get_by_text("Fix: done, round 1").wait_for()
 
 
+def test_a_change_leaves_the_focus_in_a_sheet_where_it_is(garden, tab):
+    path, address = garden
+    url = "https://github.com/example/garden/pull/"
+    for number in (7, 8):
+        store.update(path, lambda d, n=number: changes.pr_add(d, "layout", f"{url}{n}"))
+    tab.goto(address)
+    tab.get_by_role("button", name="Bed layout").first.click()
+    sheet = tab.get_by_role("dialog")
+    focus = "document.activeElement.textContent"
+    for name, words in (("#8", "#8"), ("Bed plan", "Bed plan"), ("Close", "Close")):
+        sheet.get_by_text(name, exact=True).evaluate("(e) => e.closest('a, button').focus()")
+        store.update(path, lambda d, news=f"News {name}": changes.log(d, news))
+        tab.get_by_text(f"News {name}").first.wait_for(state="attached")
+        assert words in tab.evaluate(focus)
+
+
 def test_a_phase_on_show_stays_open_when_it_finishes(garden, tab):
     path, address = garden
     tab.goto(address)
