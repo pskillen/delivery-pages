@@ -189,7 +189,8 @@ def _markdown_step(d: Delivery, step: Step) -> Iterator[str]:
         yield f"  - The check found: {_safe(step.failure)}"
     for ask in d.asks:
         if ask.step == step.id and ask.answer:
-            yield f"  - {_safe(ask.text)} **{_safe(ask.answer)}**"
+            question = "" if ask.text == step.title else f"{_safe(ask.text)} "
+            yield f"  - {question}**{_safe(ask.answer)}**"
     if step.prs:
         yield "  - " + ", ".join(f"[{_pr_name(url)}](<{url}>)" for url in step.prs)
 

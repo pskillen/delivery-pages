@@ -91,6 +91,13 @@ def test_markdown(garden):
     assert "|" not in page, "no tables: they scroll sideways on a phone"
 
 
+def test_markdown_does_not_repeat_a_question(garden):
+    garden["asks"][0] |= {"text": "Pick the herbs", "state": "answered", "answer": "Mint"}
+    garden["steps"][1]["status"] = "done"
+    page = show.markdown(Delivery.load(garden))
+    assert "- ✅ Pick the herbs\n  - **Mint**\n" in page
+
+
 def test_markdown_to_a_file(record, delivery):
     delivery.ok("show", "--markdown", "--output", "PROGRESS.md")
     assert (record.parent / "PROGRESS.md").read_text().startswith("# Plant a herb garden\n")
