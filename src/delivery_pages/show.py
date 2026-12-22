@@ -144,7 +144,7 @@ def _markdown_lines(d: Delivery) -> Iterator[str]:
             yield f"Milestone: {_safe(phase.milestone)}"
             yield ""
         for step in d.steps_in(phase):
-            yield from _markdown_step(step)
+            yield from _markdown_step(d, step)
         if not d.steps_in(phase):
             yield "No steps yet."
         yield ""
@@ -173,16 +173,19 @@ def _markdown_ask(d: Delivery, ask: Ask, number: int) -> Iterator[str]:
         yield f"   - Read: {_link(next(doc for doc in d.docs if doc.id == ask.doc))}"
 
 
-def _markdown_step(step: Step) -> Iterator[str]:
+def _markdown_step(d: Delivery, step: Step) -> Iterator[str]:
     notes = [_doing(step) or ("" if step.status == w.DONE else LABELS[step.status].lower())]
     if step.status == w.DONE and step.rounds:
-        notes.append(f"fixed {step.rounds} time{'s' if step.rounds > 1 else ''}")
+        notes.append(f"{step.rounds} fix round{'s' if step.rounds > 1 else ''}")
     if step.external:
         notes.append(f"owned by {step.external}")
     note = ", ".join(n for n in notes if n)
     yield f"- {MARKS[step.status]} {_safe(step.title)}" + (f" ({_safe(note)})" if note else "")
     if step.outcome:
         yield f"  - {_safe(step.outcome)}"
+    for ask in d.asks:
+        if ask.step == step.id and ask.answer:
+            yield f"  - {_safe(ask.text)} **{_safe(ask.answer)}**"
     if step.prs:
         yield "  - " + ", ".join(f"[{_pr_name(url)}](<{url}>)" for url in step.prs)
 
@@ -197,6 +200,6 @@ def _link(doc: Doc) -> str:
 
 
 def _markdown_doc(doc: Doc) -> str:
-    kind = doc.kind.replace("-", " ")
+    kind = doc.kind if doc.kind == "mock-up" else doc.kind.replace("-", " ")
     seen = f", version {doc.approved} was approved" if doc.approved and doc.approved != doc.version else ""
     return f"- {_link(doc)}: {kind}, version {doc.version}, {doc.state}{seen}"

@@ -69,6 +69,7 @@ def test_text(garden):
 def test_markdown(garden):
     garden["asks"][0] |= {"recommend": "Mint", "why": "It spreads", "doc": "map"}
     garden["steps"][2] |= {"prs": ["https://github.com/example/allotment/pull/12"], "outcome": "Two <b>beds</b>"}
+    garden["asks"].append({"id": "pots", "step": "pick", "text": "Pots?", "state": "answered", "answer": "No"})
     garden["updates"] = [{"at": f"2030-04-{n:02}T09:30Z", "text": f"Day {n}"} for n in range(1, 13)]
     page = show.markdown(Delivery.load(garden))
     for line in (
@@ -78,6 +79,7 @@ def test_markdown(garden):
         "   - Read: [Bed map](<plans/map.md>)",
         "- **Now:** Bed layout (Check failed)",
         "### 🔵 Design",
+        "  - Pots? **No**",
         "Milestone: Beds planted",
         "  - Two \\<b\\>beds\\</b\\>",
         "  - [PR 12](<https://github.com/example/allotment/pull/12>)",
