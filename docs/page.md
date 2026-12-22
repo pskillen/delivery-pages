@@ -115,11 +115,13 @@ from other sites become links, because the page loads nothing from anywhere else
 - **Diagrams** too wide to read at the page's width scroll sideways, with a button to see the whole.
 - **Links between files** work, whether or not the other file was published.
 - **Other files**, on the Documents tab, lists the notes, pictures and mock-ups in the delivery's folder that nobody published.
-- **HTML mock-ups** run their scripts in a sealed frame, also when you open one on its own. It can't load anything, read or
-  change the rest of the page, or go to another one. The one gap is WebRTC, the way browsers call each other, which a page's
-  policy doesn't cover. It is taken from a mock-up's scripts, but one that is out to get round that can still send out what
-  the mock-up holds. Its pictures, styles and scripts are put into it as it is sent, so those from other sites, and addresses
-  that a script makes up, don't work. What it stores is forgotten when you leave.
+- **HTML mock-ups** run their scripts in a sealed frame, also when you open one on its own. A mock-up can't read the rest of
+  the site, such as other documents, or do anything there. **But its script can send out what the mock-up itself holds**, if
+  it is written to. The known ways out are closed as far as they can be, but a page's policy doesn't cover them all: WebRTC,
+  by which browsers call each other, is closed only in part, and `<link rel="prerender">` in Chrome and its relatives not at
+  all. So put no secret in a mock-up whose scripts you don't trust. Its pictures, styles and scripts are put into it as it is
+  sent, so those from other sites, and addresses that a script makes up, don't work. What it stores is forgotten when you
+  leave.
 - **Limits.** Text over 2 MB isn't shown, nor HTML over 32 MB with its parts. Laying out a document may take 10 seconds; one
   that needs more is shown as plain text, with a note, and so is one that arrives while ten others over 50 KB are being laid
   out. Smaller documents and other pages don't wait for those.
@@ -147,10 +149,10 @@ page shows the copy at the same address.
   that has the day it was finished in it, such as `allotment/herb-garden.2030-05-01/`, and home lists both. The page tells
   the two apart by the dated updates, questions, steps and documents in their records. So the same happens to the old copy of
   a delivery that was reopened, if its record has lost most of those or its folder has lost versions of documents.
-- **Space.** All copies together may take 2,000 MB (`archive-limit`). When that is full, the page keeps what it has, copies
-  nothing more, and says so on the deliveries it couldn't copy. It never deletes a copy to make room. To do that yourself,
-  delete its folder, `archive/<repo>/<slug>`.
 - **A first copy that was cut off**, by a full disk or a restart, is finished later. If it holds anything that the folder no
   longer has, it may be of an earlier delivery, so it moves to `<slug>.earlier` in the archive, which the page doesn't show.
 - **A copy that can't be read** is left as it is, and the page says that its delivery can't be copied.
+- **Space.** All copies together may take 2,000 MB (`archive-limit`). When that is full, the page keeps what it has, copies
+  nothing more, and says so on the deliveries it couldn't copy. It never deletes a copy to make room. To do that yourself,
+  delete its folder, `archive/<repo>/<slug>`.
 - **Only finished deliveries** are copied. An unfinished one goes from the page with its folder.

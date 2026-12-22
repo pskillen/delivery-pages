@@ -1,4 +1,4 @@
-"""HTML mock-ups, shown so that their scripts work and can reach nothing.
+"""HTML mock-ups, shown so that their scripts work and can reach nothing else here, and as little elsewhere as can be.
 
 The browser treats a mock-up as a site of its own that has no storage, no network and no way to its surroundings. That
 holds only in a frame of a page whose policy keeps the frame here: no policy of its own stops a page that has a tab to
