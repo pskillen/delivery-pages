@@ -262,6 +262,7 @@ function deliveryPage() {
     h("div", { class: "repo" }, h("b", {}, d.repo), ` / ${d.delivery}`),
     h("h1", {}, d.title),
     h("div", { class: "mut" }, state),
+    d.finished && h("div", { class: "mut" }, kept(d)),
     showNotes(),
     h(
       "nav",
@@ -270,6 +271,15 @@ function deliveryPage() {
     ),
     h("main", {}, views[tab](d)),
   ];
+}
+
+/** Whether a finished delivery's folder can go. */
+function kept({ archived, kept }) {
+  const left = kept.left_out ? ` ${plural(kept.left_out, "other file")} too many or too large to keep.` : "";
+  if (archived) return `Its folder has gone. This is the copy that was kept.${left}`;
+  if (kept.trouble) return `Leave its folder where it is: ${kept.trouble}.`;
+  if (!kept.current) return "Leave its folder where it is for now: no copy has been made yet.";
+  return `Kept. This page and its documents stay when its folder goes.${left}`;
 }
 
 function overview(d) {

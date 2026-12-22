@@ -159,7 +159,7 @@ def _notes(root: Path, doc: Doc, number: int, copy: versions.Copy | None, up: st
     notes = []
     if doc.approved and doc.approved != number:
         notes.append(_note(f"You approved {link(doc.approved)}; this is version {number}."))
-    file = files.inside(root, doc.path)
+    file = None if entry.archived and copy else files.inside(root, doc.path)
     if doc.hash and file and file.is_file() and doc.hash != _hash(file):
         said = f"The file has changed since version {number} was published."
         if copy and files.open_to_readers(root, doc.path):

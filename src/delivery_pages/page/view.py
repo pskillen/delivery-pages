@@ -65,7 +65,9 @@ def _brief(step: Step) -> dict[str, Any]:
     return {"title": step.title, "stage": step.stage[0] if active else None}
 
 
-def delivery(entries: list[Entry], lookup: Lookup, looked: str | None, quiet_hours: float) -> dict[str, Any]:
+def delivery(
+    entries: list[Entry], lookup: Lookup, looked: str | None, quiet_hours: float, kept: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """The first of the records that claim one address, in full."""
     entry = entries[0]
     d = _with_externals(entry.delivery, lookup)
@@ -91,6 +93,8 @@ def delivery(entries: list[Entry], lookup: Lookup, looked: str | None, quiet_hou
         "quiet_hours": quiet_hours,
         "problems": entry.problems,
         "others": len(entries) - 1,
+        "archived": entry.archived,
+        "kept": kept | {"current": kept["finished"] == d.finished} if kept and d.finished else None,
     }
 
 

@@ -75,6 +75,8 @@ def _place(root: Path, name: str, version: int) -> Path:
 def copy_of(root: Path, name: str, version: int) -> Copy | None:
     """The copy of one version. None if none was kept, or it is no longer whole."""
     place = _place(root, name, version)
+    if os.path.realpath(place / "files") != str(_place(Path(os.path.realpath(root)), name, version) / "files"):
+        return None  # A link, which might lead out of the folder.
     try:
         about = json.loads((place / "about.json").read_text("utf-8"))
         found = Copy(place / "files", str(about["path"]), str(about["title"]), about.get("published"))

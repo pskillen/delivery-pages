@@ -8,8 +8,9 @@ diagrams by hand, so they can't go stale.
 
 ![An invented delivery on the page: a question for the owner, a diagram of the phases and what is happening now](docs/page.png)
 
-**Status: the record, the command and the page work.** The page shows documents simply for now. `delivery show --markdown`
-writes a plain `PROGRESS.md` for places the page can't reach, such as GitHub.
+**Status: the record, the command and the page work**, documents included: every published version stays readable, and a
+finished delivery stays on the page after its folder is deleted. `delivery show --markdown` writes a plain `PROGRESS.md` for
+places the page can't reach, such as GitHub.
 
 ## Install
 
@@ -70,4 +71,5 @@ records than the usual 24. `uv run python tests/picture.py` takes the pictures a
 
 Built for my own use and shared as is.
 
-[MIT](LICENSE)
+[MIT](LICENSE). The page draws diagrams with a bundled copy of [Mermaid](https://mermaid.js.org/), whose licences, and those of
+what it contains, are in [LICENSES.txt](src/delivery_pages/page/web/mermaid/LICENSES.txt).

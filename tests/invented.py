@@ -93,6 +93,24 @@ def garden() -> Data:
     )
 
 
+def settled() -> Data:
+    """The garden with nothing left to do, ready to be finished."""
+    return record(
+        "herb-garden",
+        "Plant a herb garden",
+        [phase("design", "Design"), phase("beds", "Raised beds", "Beds planted")],
+        [
+            step("drawing", "design", "Draw the plan", "done", kind="design", outcome="Three beds, one path."),
+            build("layout", "beds", "Bed layout", "done done done", "drawing", outcome="All in the sun."),
+        ],
+        docs=[
+            doc("plan", "drawing", "design", "Garden plan", "approved", approved=1),
+            doc("beds", "layout", "plan", "Bed plan", "draft", version=2, approved=1, reader="agents"),
+        ],
+        updated="2030-04-02T15:20Z",
+    )
+
+
 def doc(name: str, at: str, kind: str, title: str, state: str, version: int = 1, **more: Any) -> Data:
     data = {"id": name, "step": at, "kind": kind, "title": title, "path": f"docs/{name}.md"}
     data |= {"version": version, "state": state} | more

@@ -1,10 +1,18 @@
-"""The web server. It has no login, writes nothing but when you last looked, and sends only relative addresses."""
+"""The web server. It has no login and never changes a delivery. It sends only relative addresses.
+
+All it writes is when you last looked, and copies of finished deliveries.
+"""
 
 import glob
 import logging
+import re
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager
+from dataclasses import asdict
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import uvicorn
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -12,8 +20,10 @@ from fastapi.responses import PlainTextResponse, RedirectResponse
 
 from ..find import repo_root
 from ..settings import Settings
+from ..store import Refused
 from . import answers, view
 from .answers import as_json, drawn, tagged
+from .archive import Archive, Keeper
 from .looked import Looked
 from .reading import Reading
 from .records import Records, checked_pattern
@@ -28,6 +38,7 @@ HEADERS = {
     "Cache-Control": "no-cache",  # Keep a copy, but ask whether it is still right.
 }
 WEB = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
+OVERVIEW = "PROGRESS.md"  # What `delivery show --markdown` writes, and what people wrote by hand before.
 THIS_MACHINE = ("localhost", "127.0.0.1", "[::1]")
 
 log = logging.getLogger(__name__)
@@ -35,11 +46,22 @@ log = logging.getLogger(__name__)
 
 def create(settings: Settings, cwd: Path) -> FastAPI:
     patterns = settings.records or (glob.escape(str(repo_root(cwd) / settings.folder)) + "/*",)
-    records = Records((checked_pattern(p, cwd) for p in patterns), view.trial)
+    state = Path(settings.state).expanduser()
+    archive = Archive(state / "archive", settings.archive_limit * 1_000_000)
+    records = Records((checked_pattern(p, cwd) for p in patterns), view.trial, archive.records)
     reading = Reading()
-    looked = Looked(Path(settings.state).expanduser())
+    looked = Looked(state)
     hosts = {h.lower() for h in (*THIS_MACHINE, *settings.allowed_hosts)}
-    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
+
+    @asynccontextmanager
+    async def life(app: FastAPI) -> AsyncIterator[None]:
+        keeper = Keeper(archive, records)
+        keeper.start()
+        yield
+        keeper.stop()
+
+    app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False, lifespan=life)
+    app.state.archive, app.state.records = archive, records
 
     @app.middleware("http")
     async def guard(request: Request, answer: Any) -> Response:
@@ -65,6 +87,11 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
             wrong = "; ".join(broken.problems)
             raise HTTPException(503, f"The record of {repo}/{slug} is broken. What's wrong: {wrong}.")
         raise HTTPException(404, f"There is no delivery called {repo}/{slug}.")
+
+    for old, new in forwards(settings.forwards):
+        to_page, to_file = forward(new)
+        app.get(old)(to_page)
+        app.get(f"{old}/{{path:path}}")(to_file)
 
     @app.exception_handler(404)
     @app.exception_handler(503)
@@ -104,7 +131,8 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
     @app.get("/{repo}/{slug}/data.json")
     def delivery_data(repo: str, slug: str, request: Request) -> Response:
         before = looked.before(f"{repo}/{slug}")
-        return as_json(request, view.delivery(entries(repo, slug), records.named, before, settings.quiet_hours))
+        kept = asdict(archive.about(repo, slug))
+        return as_json(request, view.delivery(entries(repo, slug), records.named, before, settings.quiet_hours, kept))
 
     @app.post("/{repo}/{slug}/looked", status_code=204)
     def look(repo: str, slug: str, request: Request) -> None:
@@ -134,6 +162,31 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
         return reading.file(request, entries(repo, slug)[0], path)
 
     return app
+
+
+def forwards(given: tuple[str, ...]) -> Iterator[tuple[str, str]]:
+    for text in given:
+        old, equals, new = (part.strip().rstrip("/") for part in text.partition("="))
+        if (
+            not equals
+            or not re.fullmatch(r"(/[^/{}\s]+)+", old)
+            or not re.fullmatch(r"(https?://[^/\s]+)?(/[^/\s]+)+", new)
+        ):
+            raise Refused(f'the forward {text!r} must look like "/notes/pond=/deliveries/garden/pond"')
+        yield old, new
+
+
+def forward(new: str) -> tuple[Callable[[], Response], Callable[[str], Response]]:
+    """Sends whoever comes for an old note to the same file here. The browser takes along any `#part` by itself."""
+
+    def to_page() -> Response:
+        return RedirectResponse(f"{new}/", 302)
+
+    def to_file(path: str) -> Response:
+        # The page itself has taken the place of the old overview.
+        return to_page() if path in ("", OVERVIEW) else RedirectResponse(f"{new}/files/{quote(path)}", 302)
+
+    return to_page, to_file
 
 
 def _without_port(host: str) -> str:

@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+import shutil
 from pathlib import Path
 
 import invented
@@ -10,6 +11,7 @@ import pytest
 from serving import proxied, put, running, settings
 
 from delivery_pages import changes, cli, store
+from delivery_pages.page import records
 
 pytestmark = pytest.mark.browser
 sync_api = pytest.importorskip("playwright.sync_api", reason="needs `uv sync --group browser`")
@@ -623,7 +625,8 @@ flowchart LR
     tab.said.clear()  # What was refused.
 
 
-def test_a_mock_up_works_but_reaches_nothing(garden, tab):
+def test_a_mock_up_works_but_reaches_nothing(garden, tab, monkeypatch):
+    monkeypatch.setattr(records, "LOOK_AGAIN_SECONDS", 0)
     path, address = garden
     page = """<!doctype html><title>Mock</title><link rel="stylesheet" href="look.css">
       <h1>Before</h1><img src="dot.png">
@@ -723,3 +726,27 @@ def test_documents_behind_a_proxy(tmp_path, tab):
         tab.get_by_role("link", name="checks.html").click()
         tab.frame_locator("iframe.mock").get_by_role("heading", name="Mock").wait_for()
     assert [a for a in asked if not a.startswith("/deliveries/")] == []
+
+
+def test_a_finished_delivery_says_whether_its_folder_can_go(tmp_path, tab):
+    path = put(tmp_path, invented.settled() | {"finished": "2030-04-03T10:00Z"})
+    write(path, "docs/plan.md", AWKWARD)
+    write(path, "docs/shots/dot.png", PICTURE)
+    given = settings(tmp_path)
+    with running(given) as port:
+        tab.goto(f"http://127.0.0.1:{port}/allotment/herb-garden/")
+        kept = tmp_path / "state/archive/allotment/herb-garden/.kept.json"
+        for _ in range(200):
+            if kept.exists():
+                break
+            tab.wait_for_timeout(50)
+        tab.reload()
+        tab.get_by_text("Kept. This page and its documents stay when its folder goes.").wait_for()
+    shutil.rmtree(path.parent)
+    with running(given) as port:
+        tab.goto(f"http://127.0.0.1:{port}/allotment/herb-garden/")
+        tab.get_by_text("Its folder has gone. This is the copy that was kept.").wait_for()
+        assert tab.evaluate(MEASURE) == []
+        tab.goto(f"http://127.0.0.1:{port}/allotment/herb-garden/docs/plan")
+        tab.locator(".diagram img").wait_for()
+        assert tab.evaluate("document.querySelector('.md img').naturalWidth") == 1

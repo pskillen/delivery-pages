@@ -36,6 +36,7 @@ class Entry:
     updated: datetime = NEVER  # When that version changed, by its own account or the file's.
     problems: tuple[str, ...] = ()  # What is wrong with the file now.
     claims: tuple[str | None, str] | None = None  # Without a good version: the repo and slug it seems to be for.
+    archived: bool = False  # A copy, shown when the record it was made from has gone.
 
 
 def moment(text: str) -> datetime:
@@ -76,11 +77,24 @@ def checked_pattern(pattern: str, base: Path) -> str:
     return str(path if path.name == RECORD_NAME else path / RECORD_NAME)
 
 
-class Records:
-    """`trial` is given each new version, and fails if that can't be shown. Such a version counts as broken."""
+def _claiming(entries: Iterable[Entry], repo: str, slug: str) -> Entry | None:
+    return next((e for e in entries if not e.delivery and e.claims in ((repo, slug), (None, slug))), None)
 
-    def __init__(self, patterns: Iterable[str], trial: Callable[[Entry], object] = lambda entry: None):
+
+class Records:
+    """`trial` is given each new version, and fails if that can't be shown. Such a version counts as broken.
+
+    `archived` lists the records of kept copies.
+    """
+
+    def __init__(
+        self,
+        patterns: Iterable[str],
+        trial: Callable[[Entry], object] = lambda entry: None,
+        archived: Callable[[], Iterable[Path]] = tuple,
+    ):
         self.patterns = tuple(patterns)
+        self._archived = archived
         self._trial = trial
         self._lock = threading.Lock()
         self._entries: dict[Path, Entry] = {}
@@ -97,31 +111,44 @@ class Records:
         for finished, since in aside:
             finished.wait(max(0.0, since + PATIENCE_SECONDS - time.monotonic()))
         with self._lock:
-            return [self._entries[path] for path in sorted(self._entries)]
+            entries = [self._entries[path] for path in sorted(self._entries)]
+        there = {(e.delivery.repo, e.delivery.delivery) for e in entries if e.delivery and not e.archived}
+        return [
+            e for e in entries if not (e.archived and e.delivery and (e.delivery.repo, e.delivery.delivery) in there)
+        ]
+
+    def latest(self) -> list[Entry]:
+        """Every record, the one changed last first."""
+        return sorted(self.all(), key=lambda e: (e.updated, str(e.path)), reverse=True)
 
     def named(self, repo: str, slug: str) -> list[Entry]:
         """Every record that claims this address, the latest first."""
-        found = [e for e in self.all() if e.delivery and (e.delivery.repo, e.delivery.delivery) == (repo, slug)]
-        return sorted(found, key=lambda e: (e.updated, str(e.path)), reverse=True)
+        entries = self.latest()
+        found = [e for e in entries if e.delivery and (e.delivery.repo, e.delivery.delivery) == (repo, slug)]
+        if found and found[0].archived and (broken := _claiming(entries, repo, slug)):
+            return [replace(found[0], problems=broken.problems)]
+        return found
 
     def broken(self, repo: str, slug: str) -> Entry | None:
         """A record that seems to be for this address and has had no good version since the page started."""
-        fits = ((repo, slug), (None, slug))
-        return next((e for e in self.all() if not e.delivery and e.claims in fits), None)
+        return _claiming(self.all(), repo, slug)
 
     def _look(self) -> None:
         # `glob` reads only the folders a pattern names, and passes over hidden ones.
         # `realpath` takes links that lead round in a circle, which `Path.resolve` may not.
         paths = {Path(os.path.realpath(found)) for pattern in self.patterns for found in glob.glob(pattern)}
+        copies = {Path(os.path.realpath(found)) for found in self._archived()} - paths
+        paths |= copies
         self._entries = {path: entry for path, entry in self._entries.items() if path in paths}
         for path in sorted(paths - self._aside.keys()):
             before = self._entries.get(path)
             if self._is_long(path, before):
                 finished = threading.Event()
                 self._aside[path] = (finished, time.monotonic())
-                threading.Thread(target=self._read_aside, args=(path, before, finished), daemon=True).start()
+                given = (path, before, path in copies, finished)
+                threading.Thread(target=self._read_aside, args=given, daemon=True).start()
             else:
-                self._entries[path] = self._read(path, before)
+                self._entries[path] = replace(self._read(path, before), archived=path in copies)
 
     @staticmethod
     def _is_long(path: Path, before: Entry | None) -> bool:
@@ -132,9 +159,9 @@ class Records:
             return False
         return READ_ASIDE_FROM <= found.st_size <= LARGEST and not (before and before.signature == _signature(found))
 
-    def _read_aside(self, path: Path, before: Entry | None, finished: threading.Event) -> None:
+    def _read_aside(self, path: Path, before: Entry | None, archived: bool, finished: threading.Event) -> None:
         with self._one_aside:
-            entry = self._read(path, before)
+            entry = replace(self._read(path, before), archived=archived)
         with self._lock:
             self._entries[path] = entry  # If the file has gone since, the next look drops it.
             del self._aside[path]

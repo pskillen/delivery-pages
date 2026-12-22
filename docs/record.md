@@ -82,7 +82,7 @@ read as local time.
 
 **Document:** **`id`**, **`step`**, **`kind`**, **`title`** (60), **`path`** (inside the record's folder), **`version`**,
 **`state`** (`draft`, `review`, `approved`, `read`), `for` (`owner` or `agents`), `approved` (the last approved version),
-`hash`, `published`. Kinds: `plan`, `design`, `brief`, `report`, `test-plan`, `mock-up`, `screenshots`, `decision-log`,
+`hash` (of the file, without its pictures), `published`. Kinds: `plan`, `design`, `brief`, `report`, `test-plan`, `mock-up`, `screenshots`, `decision-log`,
 `note`.
 
 **Update:** **`at`**, **`text`** (140). Newest last.
