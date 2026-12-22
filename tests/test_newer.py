@@ -210,6 +210,7 @@ def test_not_while_a_drawer_is_open(upgrades):
 def test_a_page_that_comes_back_old_reloads_once(upgrades):
     """Something in between keeps giving out the old page."""
     tab = upgrades.tab
+    tab.add_init_script("delete Navigator.prototype.serviceWorker")  # What a worker asks for doesn't come by `route`.
     kept = {}
     with upgrades.server():
         phone = upgrades.phone

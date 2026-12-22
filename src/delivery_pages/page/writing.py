@@ -98,16 +98,22 @@ class Answering:
         try:
             self.check_reader(request)
         except Stop as stop:
-            return {"may": False, "why_not": stop.code, "file": None}
+            return {"may": False, "why_not": stop.code, "file": None, "store": False}
         if entry.archived or entry.delivery.finished:
-            return {"may": False, "why_not": "archived" if entry.archived else "finished", "file": None}
+            return {"may": False, "why_not": "archived" if entry.archived else "finished", "file": None, "store": False}
         if others:
-            return {"may": False, "why_not": "twice", "file": None}
+            return {"may": False, "why_not": "twice", "file": None, "store": False}
         file = None
         if any(ask.questions for ask in entry.delivery.asks):
             current = results.is_current(entry.path, entry.delivery)
             file = {"path": str(results.path_for(entry.path)), "current": current}
-        return {"may": True, "why_not": None, "file": file}
+        return {"may": True, "why_not": None, "file": file, "store": has_open_questions(entry)}
+
+
+def has_open_questions(entry: Entry) -> bool:
+    """Whether there is something to answer on the page, also without a signal."""
+    is_over = entry.archived or entry.delivery.finished
+    return not is_over and any(ask.questions and ask.state == "open" for ask in entry.delivery.asks)
 
 
 def _is_local(host: str) -> bool:

@@ -379,6 +379,34 @@ def test_a_version_may_be_kept_for_good_and_no_other_is_served(client, garden):
         assert client.get(path).status_code == 404
 
 
+def test_the_worker_is_there_only_while_there_is_something_to_answer(tmp_path):
+    def given(name="path-lights", **more):
+        client = TestClient(server.create(settings(tmp_path, **more), tmp_path), base_url="http://localhost")
+        answer = client.get(f"/allotment/{name}/worker")
+        assert (answer.status_code, answer.headers["cache-control"]) == (200, "no-store")
+        assert answer.headers["content-type"].startswith("text/javascript")
+        assert ("unregister()" in answer.text) != ("respondWith" in answer.text)
+        return "respondWith" in answer.text
+
+    data = invented.trying()
+    record = put(tmp_path, data)
+    put(tmp_path, invented.garden())
+    here = {"answering": "this-machine"}
+    assert given(**here)
+    assert not given()
+    assert not given("herb-garden", **here)
+    assert not given("gone", **here)
+    record.write_text(record.read_text() + "nonsense: 1\n")
+    client = TestClient(server.create(settings(tmp_path, **here), tmp_path), base_url="http://localhost")
+    assert client.get("/allotment/path-lights/worker").status_code == 503, "a browser then keeps the one it has"
+    for ask in data["asks"]:
+        ask["state"] = "withdrawn"
+    for step in data["steps"]:
+        step["status"] = "dropped"
+    put(tmp_path, data)
+    assert not given(**here)
+
+
 def _copied(tmp_path, monkeypatch):
     monkeypatch.setattr(own, "FOLDER", Path(shutil.copytree(own.FOLDER, tmp_path / "web")))
     return own.FOLDER

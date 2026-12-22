@@ -23,6 +23,12 @@ class Own:
     version: str
     files: dict[str, tuple[bytes, str]]  # By name, with the type.
     diagrams: tuple[bytes, str]  # The frame that `document.js` has diagrams drawn in, and what it may do.
+    workers: dict[bool, bytes]  # What opens a delivery without a signal, and what takes that away again.
+
+    @property
+    def stored(self) -> list[str]:
+        """The files that a delivery's page needs to open without a signal."""
+        return sorted(self.files.keys() - {"document.js"})
 
 
 def load() -> Own:
@@ -34,7 +40,10 @@ def load() -> Own:
     known = hashlib.sha256()
     for name, content in [*sorted((name, content) for name, (content, _) in found.items()), (DIAGRAMS, frame)]:
         known.update(f"{name} {len(content)} ".encode() + content)
-    return Own(known.hexdigest()[:16], found, (frame, policy))
+    workers = {
+        keeps: (FOLDER / "worker" / name).read_bytes() for keeps, name in ((True, "keeps.js"), (False, "goes.js"))
+    }
+    return Own(known.hexdigest()[:16], found, (frame, policy), workers)
 
 
 def _diagrams() -> tuple[bytes, str]:

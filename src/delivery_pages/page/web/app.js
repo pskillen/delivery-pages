@@ -9,6 +9,7 @@ import { holdAgain } from "./question.js";
 import { resultsCard } from "./results.js";
 import { answeredBefore, cut, isBusy, isSignIn, loaded, setUp } from "./sending.js";
 import * as session from "./session.js";
+import { keepCopy, storedCopy } from "./stored.js";
 import { docRow, stepSheet } from "./sheet.js";
 import { lost, notTaken, tell, waitingNote } from "./status.js";
 import { isSafe, kept as onThisPhone } from "./unsent.js";
@@ -28,6 +29,7 @@ document.body.append(dialog, said);
 let data = null;
 let text = ""; // `data` as it came, to tell whether anything has changed.
 let trouble = null; // Why what is shown may be out of date.
+let storedAt = null; // When it was stored on this phone, if that is where it comes from.
 let failures = 0;
 let drawnTimely = "";
 let redrawLines = () => {};
@@ -54,6 +56,7 @@ function remember() {
 // --- Keeping up to date ---
 
 const PATIENCE = 20_000;
+const SHORT_PATIENCE = 8000; // When there is something stored to show instead.
 let loading = Promise.resolve();
 
 /** One at a time, so that older data can't take the place of newer. */
@@ -61,9 +64,14 @@ const load = () => (loading = loading.then(loadNow, loadNow));
 
 async function loadNow() {
   const before = isHome ? [] : answeredBefore();
+  const stored = data || isHome ? null : await storedCopy();
   try {
     // A proxy whose sign-in has ended redirects to it, which would otherwise look like having no signal.
-    const answer = await fetch("data.json", { cache: "no-cache", redirect: "manual", signal: AbortSignal.timeout(PATIENCE) });
+    const signal = AbortSignal.timeout(stored ? SHORT_PATIENCE : PATIENCE);
+    const answer = await fetch("data.json", { cache: "no-cache", redirect: "manual", signal }).catch((error) => {
+      if (stored) showStored(stored); // Only without a signal. A sign-in or an error is an answer too.
+      throw error;
+    });
     signedOut = isSignIn(answer);
     if (signedOut) {
       trouble = "Your sign-in has ended, so this may be out of date.";
@@ -79,26 +87,49 @@ async function loadNow() {
       const { page, ...parsed } = JSON.parse(latest);
       if (isReplaced(page)) return; // Before anything is made of data that may be for another version.
       const first = !data;
+      const isLive = first || storedAt != null; // For the first time.
       const changed = latest !== text && (first || JSON.stringify(parsed) !== JSON.stringify(data));
       failures = 0;
-      trouble = null;
+      trouble = storedAt = null;
       if (changed && !first) keepOpen();
       data = parsed;
       text = latest;
       if (!isHome) loaded(data.answering, before, (answer) => lost(data, answer));
-      const was = first && placeBefore();
-      if (was) Object.assign(reader, was.reader);
-      if (changed || before.length) draw();
-      if (was) scrollTo(0, was.scroll);
+      if (!isHome) keepCopy(data.answering, latest, showSaved);
+      if (first) drawFirst();
+      else if (changed || before.length) draw();
       if (changed && !first && !session.isOpen()) said.textContent = "The page has been updated.";
-      if (first) look();
+      if (isLive) look();
     }
   } catch {
     failures += 1;
     cut("no-signal");
-    if (failures > 1) trouble = "Can't reach the server, so this may be out of date. If this stays, reload the page.";
+    if (storedAt) trouble = "No signal, or the server can't be reached.";
+    else if (failures > 1) trouble = "Can't reach the server, so this may be out of date. If this stays, reload the page.";
   }
   if (timely() !== drawnTimely) draw();
+}
+
+/** Changes that one line, so that text selected elsewhere stays so. */
+function showSaved() {
+  const line = !session.isOpen() && app.querySelector("[data-key='saved']");
+  if (line) line.textContent = session.saved(data) || "";
+  else draw();
+}
+
+/** Also puts back what was on show, if this page was loaded in place of an older one. */
+function drawFirst() {
+  const was = placeBefore();
+  if (was) Object.assign(reader, was.reader);
+  draw();
+  if (was) scrollTo(0, was.scroll);
+}
+
+function showStored({ at, text: latest }) {
+  data = JSON.parse(latest);
+  storedAt = at;
+  trouble = "No signal, or the server can't be reached.";
+  drawFirst();
 }
 
 /** What a newer page that takes this one's place has to know to look the same. */
@@ -216,7 +247,7 @@ const timely = () => JSON.stringify([notes(), signedOut, isHome && data?.deliver
 
 /** Things to know about the page as a whole. */
 function notes() {
-  const list = [trouble];
+  const list = [storedAt ? `${trouble} This page is stored on this phone, from ${when(storedAt)}.` : trouble];
   if (data && !isHome) {
     if (data.problems.length) {
       list.push(`The record is broken, so this is the last good version. What's wrong: ${data.problems.join("; ")}`);
@@ -237,7 +268,8 @@ function quietFor(delivery) {
 }
 
 const signIn = () => h("button", { type: "button", class: "btn", "data-key": "sign in", onclick: () => location.reload() }, "Sign in again");
-const showNotes = () => notes().map((note) => h("div", { class: "note" }, note, signedOut && note === trouble && [" ", signIn()]));
+const showNotes = () => notes().map((note, n) => h("div", { class: "note" }, note, signedOut && n === 0 && [" ", signIn()]));
+const storedNote = () => storedAt && h("div", { class: "note", "data-key": "stored" }, notes()[0], signedOut && [" ", signIn()]);
 const themeButton = () => h("button", { type: "button", id: "theme", "data-key": "theme" }, "Light / dark");
 const card = (...children) => h("section", { class: "card" }, children);
 
@@ -365,6 +397,7 @@ function needsYou(d, asks) {
     { class: "card need" },
     h("h2", {}, `Needs you (${asks.length})`),
     answering && asks.some((a) => a.guided) && session.startButton(d),
+    answering && asks.some((a) => a.guided) && h("p", { class: "mut", "data-key": "saved" }, session.saved(d)),
     waitingNote(),
     asks.map((a, n) => {
       const { text: more, open } = line(a);
@@ -572,7 +605,7 @@ addEventListener("hashchange", () => {
 });
 
 if (!isHome) {
-  session.setUp(app, { data: () => data, load, draw, say: (words) => (said.textContent = words) });
+  session.setUp(app, { data: () => data, storedNote, load, draw, say: (words) => (said.textContent = words) });
   setUp((entries, replies) => {
     tell(entries, replies);
     draw();

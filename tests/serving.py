@@ -4,7 +4,7 @@ import http.client
 import socket
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -14,6 +14,8 @@ import uvicorn
 from delivery_pages import yamltext
 from delivery_pages.page.server import create
 from delivery_pages.settings import Settings
+
+Between = Callable[[str], tuple[int, dict[str, str], str] | None]
 
 
 def put(root: Path, data: dict) -> Path:
@@ -89,25 +91,41 @@ def canary(folder: Path) -> Iterator[tuple[int, list[str]]]:
 
 @contextmanager
 def proxied(
-    port: int, prefix: str, public_name: str, without: str = "", keep: str = ""
+    port: int, prefix: str, public_name: str, without: str = "", keep: str = "", between: Between | None = None
 ) -> Iterator[tuple[int, list[str]]]:
     """Like nginx with `location /prefix/ { proxy_pass http://127.0.0.1:port/; }`. Yields its port and what it hears.
 
     It can pass requests on `without` one header, and `keep` says how long browsers may keep scripts and
-    styles, whatever the server says.
+    styles, whatever the server says. With an empty `public_name` it passes on the name it was asked under.
+    `between` may answer a request itself, with a status, headers and a body, or cut it off with an exception.
     """
     asked: list[str] = []
 
     class Proxy(BaseHTTPRequestHandler):
         def _pass_on(self) -> None:
             asked.append(self.path)
+            try:
+                own = between and between(self.path)
+            except ConnectionError:
+                self.close_connection = True
+                return
+            if own:
+                status, headers, body = own
+                self.send_response(status)
+                for name, value in headers.items():
+                    self.send_header(name, value)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body.encode())
+                return
             if not self.path.startswith(f"{prefix}/"):
                 self.send_error(404)
                 return
             backend = http.client.HTTPConnection("127.0.0.1", port)
             headers = {k: v for k, v in self.headers.items() if k.lower() not in ("host", "connection", without)}
-            headers |= {"Host": public_name, "X-Forwarded-Proto": "https"}
-            backend.request(self.command, self.path.removeprefix(prefix), headers=headers)
+            headers |= {"Host": public_name or self.headers["Host"], "X-Forwarded-Proto": "https"}
+            sent = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            backend.request(self.command, self.path.removeprefix(prefix), sent or None, headers)
             answer = backend.getresponse()
             body = answer.read()
             self.send_response(answer.status)

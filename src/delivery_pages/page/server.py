@@ -27,7 +27,7 @@ from .archive import Archive, Keeper
 from .looked import Looked
 from .reading import Reading
 from .records import Records, checked_pattern
-from .writing import Answering, Writer
+from .writing import OFF, Answering, Writer, has_open_questions
 
 HEADERS = {
     "Content-Security-Policy": (
@@ -165,6 +165,17 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
         if request.headers.get("sec-fetch-site", "same-origin") != "same-origin":
             raise HTTPException(403)
         looked.look(f"{repo}/{slug}")
+
+    @app.get("/{repo}/{slug}/worker")
+    def worker(repo: str, slug: str, request: Request) -> Response:
+        """A browser that has one asks again at each visit, so this also takes one away, whatever is wrong with it."""
+        try:
+            entry = entries(repo, slug)[0]
+        except HTTPException as error:
+            if error.status_code != 404:
+                raise  # The record may be mended in a moment.
+            return answers.worker(request, False)
+        return answers.worker(request, answering.mode != OFF and has_open_questions(entry))
 
     @app.get("/{repo}/{slug}/files.json")
     def other_files(repo: str, slug: str, request: Request) -> Response:

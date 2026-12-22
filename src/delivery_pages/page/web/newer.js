@@ -2,7 +2,7 @@
 
 import { h } from "./dom.js";
 
-const MINE = import.meta.url.match(/\/web\/([0-9a-f]{16})\/[^/]*$/)?.[1]; // None in a page from before versions had addresses.
+export const MINE = import.meta.url.match(/\/web\/([0-9a-f]{16})\/[^/]*$/)?.[1]; // None in a page from before versions had addresses.
 const KEY = `delivery-pages.reloaded ${location.pathname}`;
 
 const PLACE = `delivery-pages.place ${location.pathname}`;
