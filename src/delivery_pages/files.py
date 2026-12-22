@@ -78,20 +78,24 @@ def _is_code(folder: Path) -> bool:
     return bool(CODE.fullmatch(folder.name.lower())) or (folder / "pyvenv.cfg").exists() or is_checkout(folder)
 
 
+def in_code(root: Path, path: str, real: Path) -> bool:
+    """Whether `path`, or the place it really lies in, is in a clone, a worktree or a folder of code below `root`."""
+    top = Path(os.path.realpath(root))
+    for end in (Path(normpath(top / path)), real):
+        folder = end if end.is_dir() else end.parent
+        while folder != top:
+            if not folder.is_relative_to(top) or _is_code(folder):
+                return True
+            folder = folder.parent
+    return False
+
+
 def open_to_readers(root: Path, path: str, kinds: Iterable[str] = SHOWN) -> Path | None:
     """The folder at `path`, or a file of one of these kinds, if it may be shown though nobody published it."""
     try:
         real = None if private(path) else inside(root, path)
-        top = Path(os.path.realpath(root))
-        if real is None or is_checkout(top):
+        if real is None or is_checkout(root) or in_code(root, path, real):
             return None
-        # Both the way it was asked for and the way it really lies.
-        for end in (Path(normpath(top / path)), real):
-            folder = end if end.is_dir() else end.parent
-            while folder != top:
-                if not folder.is_relative_to(top) or _is_code(folder):
-                    return None
-                folder = folder.parent
         return real if real.is_dir() or (real.is_file() and real.suffix.lower() in kinds) else None
     except OSError:  # Such as a name that is too long.
         return None

@@ -112,8 +112,8 @@ Publishing the same file later makes a new version if its content or one of its 
 neither has. A new version starts as a `draft`, and the record remembers which version was approved.
 
 Each version is copied, with the pictures it shows, to `.versions/<id>/<version>/` beside the record, so that the page can still
-show it later. Pictures that are missing, over 20 MB or outside the folder are left out, and the command says which. Hidden files and
-data files named like secrets can't be published.
+show it later. Pictures that are missing, over 20 MB or outside the folder are left out, and the command says which. Hidden files,
+data files named like secrets, and files in clones or folders of code can't be published.
 
 The title comes from the first Markdown heading and the id from the file's name; `--title` and `--id` override them. To
 move a document, publish the new path with the old `--id`.

@@ -128,6 +128,8 @@ def _show(renderer: Renderer, root: Path, path: str, notes: str, pictures: str) 
     real = files.inside(root, path)
     if real is None:
         return Shown(sorry("This file is outside the delivery's folder, so it isn't shown."))
+    if files.in_code(root, path, real):
+        return Shown(sorry(f"This file is in a clone or a folder of code, so it isn't shown: {path}."))
     kind = PurePosixPath(path).suffix.lower()
     if kind not in files.SHOWN or real.suffix.lower() not in files.SHOWN:
         return Shown(sorry(f"The page can't show {kind or 'this kind of'} files. This one is {path}."))
@@ -164,7 +166,9 @@ def _is_html(name: str) -> bool:
 def frame(root: Path, path: str) -> str | None:
     """The mock-up at `path`, sealed. None if there is none that can be shown."""
     real = None if files.private(path) else files.inside(root, path)
-    if real is None or not real.is_file() or not _is_html(path) or not _is_html(real.name):
+    if real is None or files.in_code(root, path, real) or not real.is_file():
+        return None
+    if not _is_html(path) or not _is_html(real.name):
         return None
     if real.stat().st_size > sealed.LARGEST:
         return None

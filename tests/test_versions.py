@@ -120,6 +120,16 @@ def test_what_looks_secret_is_not_published(folder, delivery, name):
     assert "so it can't be a document" in delivery.refused("doc", "publish", name, *FIRST)
 
 
+@pytest.mark.parametrize("name", ["src/a.md", "clone/docs/a.md", "way/docs/a.md"])
+def test_what_lies_in_code_is_not_published(folder, delivery, name):
+    write(folder, "src/a.md")
+    write(folder, "clone/docs/a.md")
+    write(folder, "clone/.git/HEAD")
+    (folder / "way").symlink_to("clone")
+    assert "is in a clone or a folder of code" in delivery.refused("doc", "publish", name, *FIRST)
+    assert not (folder / files.VERSIONS).exists()
+
+
 # --- What a document uses ------------------------------------------------------------------------------------------
 
 

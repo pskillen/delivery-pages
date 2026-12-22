@@ -114,7 +114,7 @@ become links, because the page loads nothing from anywhere else.
   needs more is shown as plain text, with a note. Other pages don't wait for it.
 
 **What is never served:** anything hidden, such as `.env`; data files called something like a secret, such as
-`credentials.json`, or in a folder called so, such as `secrets`; other kinds of file; clones, worktrees and folders of code, such as `src` and `node_modules`; and
+`credentials.json`, or in a folder called so, such as `secrets`; other kinds of file; clones, worktrees and folders of code, such as `src` and `node_modules`, even if someone published a file in one; and
 anything that a link leads to outside the delivery's folder. A name is only a hint, so keep secrets out of the folder.
 
 ## After a delivery is finished

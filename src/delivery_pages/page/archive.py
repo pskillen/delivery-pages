@@ -100,7 +100,7 @@ class Archive:
         try:
             copier = _Copier(source, into, self.limit - _size(self.folder) + (_size(goal) if fresh else 0))
             into.mkdir(parents=True, exist_ok=True)
-            published = [doc.path for doc in d.docs if not files.private(doc.path)]
+            published = [doc.path for doc in d.docs if _is_shown(source, doc.path)]
             published += sorted(_copies(source))
             for path in published:
                 copier.copy(path)
@@ -194,6 +194,12 @@ class _Copier:
             else:
                 left_out += 1
         return left_out
+
+
+def _is_shown(source: Path, path: str) -> bool:
+    """Whether the page shows a published document that lies there."""
+    real = None if files.private(path) else files.inside(source, path)
+    return real is not None and not files.in_code(source, path, real)
 
 
 def _others(source: Path, published: set[str]) -> list[str]:

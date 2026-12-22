@@ -649,6 +649,18 @@ def test_documents_that_cannot_be_shown(client, garden, tmp_path, monkeypatch):
     assert client.get(f"{GARDEN}/docs/nothing").status_code == 404
 
 
+@pytest.mark.parametrize("path", ["src/a.md", "clone/a.md", "clone/a.html"])
+def test_a_document_that_lies_in_code_is_not_shown(client, garden, path):
+    """An older command let such a one be published."""
+    write(garden, path, "hush")
+    write(garden, "clone/.git/HEAD")
+    garden.write_text(garden.read_text().replace("docs/plan.md", path))
+    html = client.get(f"{GARDEN}/docs/plan").text
+    assert "in a clone or a folder of code" in html
+    assert "hush" not in html
+    assert client.get(f"{GARDEN}/docs/plan?frame").status_code == 404
+
+
 def test_plain_text(client, garden):
     garden.write_text(garden.read_text().replace("docs/plan.md", "docs/plan.yaml"))
     write(garden, "docs/plan.yaml", "a: <b>\n")

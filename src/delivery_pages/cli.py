@@ -161,7 +161,10 @@ def _document(given: str, folder: Path) -> tuple[Path, str]:
         raise Refused(f"{given} is the record or one of its working files, not a document")
     if files.private(str(inside[0].relative_to(folder))):
         raise Refused(f"{given} is hidden, or named like something secret, so it can't be a document. Rename it first")
-    return inside[0], str(PurePosixPath(inside[0].relative_to(folder)))
+    path = str(PurePosixPath(inside[0].relative_to(folder)))
+    if files.in_code(folder, path, inside[0]):
+        raise Refused(f"{given} is in a clone or a folder of code, which the page never shows. Copy it out first")
+    return inside[0], path
 
 
 def _check(args: argparse.Namespace) -> str:

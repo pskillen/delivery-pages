@@ -258,6 +258,15 @@ def test_links_out_of_the_folder_are_not_copied(garden, tmp_path):
     assert not [p for p in copied if b"hush" in p.read_bytes()]
 
 
+def test_published_code_is_not_copied(garden, tmp_path):
+    write(garden, "src/plan.md", "hush")
+    garden.write_text(garden.read_text().replace("path: docs/plan.md", "path: src/plan.md"))
+    look(start(tmp_path))
+    kept = tmp_path / "state/archive/allotment/herb-garden"
+    assert (kept / "delivery.yaml").exists()
+    assert not (kept / "src").exists()
+
+
 def test_a_live_record_comes_before_its_copy(garden, tmp_path):
     client = start(tmp_path)
     look(client)
