@@ -65,6 +65,15 @@ export function given(ask, q, row, on) {
 
 export const isOdd = (x) => ["not-expected", "unsure"].includes(x?.standing);
 
+/** The note at a question that the server won't get until there is a tap on an answer, if any. "" is one taken back. */
+export function noteLeft({ q, place, answers }) {
+  const { note } = kept().drafts[place] ?? {};
+  if (note == null) return null;
+  const text = clean(note);
+  const isLeft = q.kind === "ok" ? text !== (answers[0]?.note ?? "") : text && !answers.some(Boolean);
+  return isLeft ? text : null;
+}
+
 // --- What is asked ---
 
 const byPhone = (rev) => (rev == null ? null : kept().on[rev]);

@@ -4,7 +4,7 @@
 
 import json
 import re
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -336,6 +336,242 @@ def test_a_yes_too_soon_after_a_no_says_that_it_does_not_count(phone):
     phone.sees("Not taken: “No” was given at about the same time or later, so this isn't an OK.")
     assert phone.tab.locator(".ans.ok").count() == 0
     assert "OK q1" not in phone.results()
+
+
+@pytest.fixture
+def before_the_ok(tmp_path, tab):
+    """Opens a page at a last question and then an OK. Its size and that question are given."""
+    with ExitStack() as stack:
+
+        def start(question, size):
+            given = invented.trying()
+            given["asks"][0]["questions"] = [{"id": "q1", "text": "Ready?"} | question]
+            given["answers"] = []
+            record = put(tmp_path, given)
+            port = stack.enter_context(running(settings(tmp_path, answering="this-machine")))
+            tab.set_viewport_size({"width": size[0], "height": size[1]})
+            phone = Session(tab, record, f"http://localhost:{port}/allotment/path-lights/")
+            phone.open("#test")
+            phone.tap("Yes, start")
+            phone.on("Ready?")
+            return phone
+
+        yield start
+        tab.goto("about:blank")
+
+
+SIZES = [(390, 844), (360, 640)]
+LAST = [
+    ({}, "Yes"),
+    ({"rows": ["Front", "Back"]}, "All yes"),
+    ({"rows": ["Front", "Back"], "expect": "no"}, "All no"),
+    ({"type": "number"}, "Save"),
+]
+
+
+def middle(locator, across=0.5):
+    box = locator.bounding_box()
+    return box["x"] + box["width"] * across, box["y"] + box["height"] / 2
+
+
+@pytest.mark.parametrize("wait", [300, 600, 900])
+@pytest.mark.parametrize("size", SIZES)
+@pytest.mark.parametrize(("question", "button"), LAST)
+def test_a_second_tap_on_one_spot_never_answers_the_ok(before_the_ok, question, button, size, wait):
+    phone = before_the_ok(question, size)
+    tab = phone.tab
+    if button == "Save":
+        tab.locator(".typed input").fill("5")
+    spot = middle(tab.get_by_role("button", name=button, exact=True), 0.25)
+    tab.mouse.click(*spot)
+    tab.wait_for_timeout(wait)
+    tab.mouse.click(*spot)
+    phone.on(re.compile(re.escape(REQUEST)))
+    tab.wait_for_timeout(1300)
+    phone.on(re.compile(re.escape(REQUEST)))
+    phone.status("✓ Sent")
+    assert phone.answers("merge") == {}
+
+
+@pytest.mark.parametrize("size", SIZES)
+@pytest.mark.parametrize(("question", "button"), [*LAST, ({"rows": ["A", "B", "C", "D"]}, "All yes")])
+def test_the_ok_is_not_where_an_answer_was(before_the_ok, question, button, size):
+    phone = before_the_ok(question, size)
+    places = "[...document.querySelectorAll('.big')].map((e) => e.getBoundingClientRect().toJSON())"
+    was = phone.tab.evaluate(places)
+    if button == "Save":
+        phone.tab.locator(".typed input").fill("5")
+    phone.tap(button)
+    phone.on(re.compile(re.escape(REQUEST)))
+    [yes, _] = phone.tab.evaluate(places)
+    for old in was:
+        apart = yes["bottom"] <= old["top"] or yes["top"] >= old["bottom"]
+        assert apart or yes["right"] <= old["left"] or yes["left"] >= old["right"], (yes, old)
+
+
+@pytest.mark.parametrize("way", ["opened", "reloaded", "Back", "All questions"])
+def test_yes_and_no_wait_a_second_however_the_ok_appears(phone, way):
+    tab = phone.tab
+    phone.open("#test/merge/q1")
+    phone.on(re.compile(re.escape(REQUEST)))
+    if way == "reloaded":
+        tab.reload()
+    elif way != "opened":
+        phone.link("All questions")
+        phone.on("0 of 7 answered")
+        if way == "Back":
+            tab.go_back()
+        else:
+            tab.get_by_role("link", name=re.compile(re.escape(REQUEST))).click()
+    phone.on(re.compile(re.escape(REQUEST)))
+    yes = tab.get_by_role("button", name="Yes, go ahead")
+    assert yes.is_disabled()
+    assert tab.get_by_role("button", name="No", exact=True).is_disabled()
+    assert float(yes.evaluate("(e) => getComputedStyle(e).opacity")) < 0.6
+    for _ in range(3):
+        tab.mouse.click(*middle(yes))
+        yes.evaluate("(e) => { e.focus(); e.click(); }")
+        tab.keyboard.press("Enter")
+        tab.wait_for_timeout(200)
+    x, y = middle(yes)
+    tab.mouse.move(x, y)
+    tab.mouse.down()  # Held until the buttons work.
+    sync_api.expect(yes).to_be_enabled()
+    tab.mouse.up()
+    tab.wait_for_timeout(400)
+    assert phone.held() == 0
+    assert phone.answers("merge") == {}
+    phone.on(re.compile(re.escape(REQUEST)))
+    phone.tap("Yes, go ahead")
+    phone.on("1 of 7 answered")
+    phone.status("✓ Sent")
+    assert phone.answers("merge") == {"q1": "Yes, go ahead"}
+
+
+def test_the_keyboard_and_a_screen_reader_at_an_ok(phone):
+    tab = phone.tab
+    said = tab.locator("p[role=status]")
+    phone.open("#test/merge/q1")
+    phone.on(re.compile(re.escape(REQUEST)))
+    assert "Yes and No work" not in said.inner_text()
+    tab.keyboard.press("Tab")  # From the heading. The buttons can't be reached yet, so this is Note.
+    assert tab.evaluate("document.activeElement.textContent") == "Note"
+    sync_api.expect(said).to_have_text("Yes and No work now.")
+    tab.keyboard.press("Shift+Tab")
+    tab.keyboard.press("Shift+Tab")
+    assert tab.evaluate("document.activeElement.textContent") == "Yes, go ahead"
+    tab.keyboard.press("Enter")
+    phone.on("1 of 7 answered")
+    phone.status("✓ Sent")
+    assert phone.answers("merge") == {"q1": "Yes, go ahead"}
+    tab.go_back()  # And it is said again the next time.
+    phone.on(re.compile(re.escape(REQUEST)))
+    sync_api.expect(said).to_have_text("Yes and No work now.")
+
+
+def test_a_request_with_other_words_waits_again(phone):
+    phone.open("#test/merge/q1")
+    yes = phone.tab.get_by_role("button", name="Yes, go ahead")
+    sync_api.expect(yes).to_be_enabled()
+    words = phone.record.read_text()
+    phone.record.write_text(words.replace("Merge PR 12 into main", "Merge PR 13 into main"))
+    phone.on(re.compile("Merge PR 13"))
+    assert yes.is_disabled()
+    sync_api.expect(yes).to_be_enabled()
+
+
+def test_a_note_never_renews_an_ok(phone):
+    """The No from chat came after the only tap on Yes."""
+    tab = phone.tab
+    note = tab.locator("textarea")
+    phone.open("#test/merge/q1")
+    phone.tap("Note")
+    note.fill("After lunch")
+    phone.sees("Not sent yet. The note goes with your Yes or No.")
+    phone.status("Note not sent")
+    phone.tap("Yes, go ahead")
+    phone.status("✓ Sent")
+    assert "Note: After lunch" in phone.results()
+    tab.wait_for_timeout(1100)
+    with phone.answered_by("answers", "data.json"):
+        phone.run("answer", "merge", "q1=no")
+        note.fill("After lunch, please")
+        tab.wait_for_timeout(1500)
+        assert phone.held() == 0
+        phone.sees("Not sent yet. To send it, tap Yes or No again.")
+        phone.link("All questions")
+        phone.sees("Note, not sent: After lunch, please")
+    phone.sees("A note isn't sent yet")
+    tab.wait_for_timeout(1500)
+    [row] = [q["rows"][0] for a in phone.data()["asks"] if a["id"] == "merge" for q in a["guided"]["questions"]]
+    assert row["answer"]["said"] == "No"
+    assert row["answer"]["standing"] != "ok"
+    assert f"REFUSED q1 {REQUEST} No" in phone.results()
+    assert "OK q1" not in phone.results()
+    phone.open("#test/merge/q1")
+    sync_api.expect(note).to_have_value("After lunch, please")
+    phone.tap("Yes, go ahead")  # Now it was asked for.
+    phone.status("✓ Sent")
+    assert "Note: After lunch, please" in phone.results()
+
+
+@pytest.mark.parametrize("q", ["q2", "q3", "q4", "q5", "q6"])
+def test_a_note_without_an_answer_says_that_it_is_not_sent(phone, q):
+    tab = phone.tab
+    phone.start()
+    phone.tap("All yes")
+    phone.on("Does the gate stick?")
+    phone.status("✓ Sent")
+    phone.open(f"#test/lights/{q}")
+    phone.tap("Note")
+    tab.locator("textarea").fill("Too dark")
+    phone.sees("Not sent yet. The note goes with your answer. Not sure and Skip count too.")
+    phone.status("Note not sent")
+    phone.link("All questions")
+    phone.status("Note not sent")
+    phone.sees("Note, not sent: Too dark")
+    phone.sees("A note isn't sent yet")
+    assert tab.get_by_role("button", name="Copy for the agent").count() == 0
+    phone.tab.locator("[data-key='hand over']").get_by_role("link").click()
+    sync_api.expect(tab.locator("textarea")).to_have_value("Too dark")
+    phone.tap("Skip")
+    phone.open(LIST)
+    phone.status("✓ Sent")
+    tab.get_by_role("button", name="Copy for the agent").wait_for()
+    assert "Note: Too dark" in phone.results()
+
+
+def test_a_note_that_is_cleared_holds_nothing_up(phone):
+    phone.start()
+    phone.tap("All yes")
+    phone.on("Does the gate stick?")
+    phone.tap("Note")
+    phone.tab.locator("textarea").fill("Too dark")
+    phone.status("Note not sent")
+    phone.tab.locator("textarea").fill("")
+    phone.status("✓ Sent")
+    phone.link("All questions")
+    phone.tab.get_by_role("button", name="Copy for the agent").wait_for()
+
+
+def test_copying_waits_for_every_answer(phone):
+    phone.start()
+    phone.tap("All yes")
+    phone.on("Does the gate stick?")
+    phone.open(LIST)
+    copy = phone.tab.get_by_role("button", name="Copy for the agent")
+    copy.wait_for()
+    with phone.answered_by("answers"):
+        phone.open("#test/lights/q2")
+        phone.tap("No")
+        phone.on("How many lamps are lit?")
+        phone.link("All questions")
+        phone.on("2 of 7 answered")
+        phone.status("1 not sent yet")
+        phone.tab.wait_for_timeout(500)
+        assert copy.count() == 0
+    copy.wait_for()
+    phone.status("✓ Sent")
 
 
 def test_a_no_counts_from_a_phone_whose_clock_is_slow(phone):

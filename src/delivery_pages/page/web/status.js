@@ -3,15 +3,16 @@
 import { button, live, may, page, route } from "./common.js";
 import { h, plural } from "./dom.js";
 import { isBusy, passes, reason, tryAgain, WHY } from "./sending.js";
-import { same } from "./testing.js";
+import { noteLeft, same } from "./testing.js";
 import { isSafe, keep, kept, waiting } from "./unsent.js";
 
 /** For a corner of the screen. */
 export function sent(list) {
   const n = waiting().length;
   const failed = n > 0 && (reason() || !isBusy());
-  const text = failed ? `${n} not sent yet` : n ? "Sending…" : list.some((i) => i.answers.some(Boolean)) ? "✓ Sent" : "";
-  return h("span", { class: `saved ${n ? "held" : ""}`, "data-key": "sent" }, text);
+  const notes = list.filter((i) => noteLeft(i) != null).length;
+  const text = failed ? `${n} not sent yet` : n ? "Sending…" : notes ? (notes === 1 ? "Note not sent" : `${notes} notes not sent`) : list.some((i) => i.answers.some(Boolean)) ? "✓ Sent" : "";
+  return h("span", { class: `saved ${n || notes ? "held" : ""}`, "data-key": "sent" }, text);
 }
 
 /** What stands in the way. `brief` is for where there is little room: only if the person has to do something. */

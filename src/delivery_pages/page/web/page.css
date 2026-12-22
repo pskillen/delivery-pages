@@ -234,6 +234,7 @@ h2 + .found, .card > .found:first-child { border: 0; }
 .big[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .wide1 { margin: 10px 0 14px; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+.q .pair .big { padding: 8px 6px; }
 .stack { display: grid; gap: 10px; margin-top: 10px; }
 .typed { display: flex; gap: 10px; align-items: center; }
 .typed input { flex: 1; width: 0; min-width: 0; min-height: 60px; padding: 0 14px; font: inherit; font-size: 24px; color: inherit; background: var(--card); border: 1.5px solid var(--todob); border-radius: 12px; }
@@ -280,10 +281,10 @@ h2 + .found, .card > .found:first-child { border: 0; }
   .asking { display: flex; flex-direction: column; min-height: 100dvh; padding-bottom: 0; }
   .asking .q { flex: 1; padding-bottom: 12px; }
   .asking .ways { display: grid; gap: 10px; margin: 0 -16px; padding: 12px 16px calc(6px + env(safe-area-inset-bottom)); background: var(--bg); border-top: 1px solid var(--line); }
-  .asking :is(.pair, .stack) { margin: 0; }
+  .asking .ways :is(.pair, .stack) { margin: 0; }
 }
 @media (max-width: 899px) and (min-height: 700px) {
-  .asking .ways { position: sticky; bottom: 0; }
+  .asking .ways:not(.after) { position: sticky; bottom: 0; }
 }
 
 @media (min-width: 900px) {

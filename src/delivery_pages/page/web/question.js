@@ -4,11 +4,12 @@ import { button, go, heading, LIST, live, may, page, route, toAsk } from "./comm
 import { h } from "./dom.js";
 import { send, sendSoon } from "./sending.js";
 import { sent, waitingNote } from "./status.js";
-import { clean, given, isOdd, mentioned, range, said, typed } from "./testing.js";
+import { clean, given, isOdd, mentioned, noteLeft, range, said, typed } from "./testing.js";
 import * as phone from "./unsent.js";
 
 const PAUSE = 260; // Long enough to see which button was taken.
 export const NOTE = 500; // Characters, as the server allows.
+const HOLD = 1000; // For the request at an OK to be seen before anything can answer it.
 const ELSE = "Something else";
 
 let current = null; // The question on show, by its place.
@@ -16,6 +17,13 @@ let noteOpen = false;
 let wrong = null; // What is wrong with what was typed.
 let last = null; // The question just answered, by its place.
 let moving; // The timer that goes on to the next question.
+let request = null; // The seal of the OK on show. Other words are another request.
+let holding = null; // The timer until Yes and No work at an OK.
+let gap = 0; // Pixels over Yes and No, so that they aren't where an answer to the question before was.
+const spots = new Map(); // Where the answers to the question on show have been.
+let early = false; // Whether a finger went down before that.
+
+addEventListener("pointerdown", () => (early = holding != null), true);
 
 // --- Keeping answers ---
 
@@ -31,8 +39,12 @@ export function put(item, row, what, note = given(item.ask, item.q, row, item.on
   phone.put(answer, about(item, row, said(q, what) + (note ? `. ${note}` : "")));
 }
 
-/** Puts the note that is being written with the answers it is about: the odd ones, or else all. */
+/**
+ * Puts the note that is being written with the answers it is about: the odd ones, or else all. Never at an OK: that would
+ * give it again, and later than a No from chat. There the note goes with a tap on Yes or No.
+ */
 export function spread(item) {
+  if (item.q.kind === "ok") return;
   const { note, was } = draftOf(item);
   if (note == null) return;
   const answers = answersTo(item);
@@ -83,10 +95,48 @@ export function leave() {
   if (item) {
     save(item);
     spread(item);
-    if (answersTo(item).some(Boolean)) phone.draft(item.place, { note: undefined, was: undefined }, about(item));
+    const answers = answersTo(item);
+    if (answers.some(Boolean) && noteLeft({ ...item, answers }) == null) phone.draft(item.place, { note: undefined, was: undefined }, about(item));
   }
   current = wrong = null;
   noteOpen = false;
+  letGo();
+}
+
+/** Yes and No at an OK do nothing yet: the tap may be meant for the question before. */
+function hold(seal) {
+  letGo();
+  request = seal;
+  holding = setTimeout(() => {
+    holding = null;
+    page.refresh();
+    page.say("Yes and No work now.");
+  }, HOLD);
+}
+
+function letGo() {
+  clearTimeout(holding);
+  holding = request = null;
+  gap = 0;
+}
+
+/** Notes where the answers to the question on show are. They move when "All yes" goes or a note comes. */
+export function noteSpots() {
+  for (const e of document.querySelectorAll(".asking .big")) {
+    const spot = e.getBoundingClientRect();
+    spots.set(`${spot.left} ${spot.top}`, spot);
+  }
+}
+
+/** Moves Yes and No at an OK down, if Yes would be where an answer to the question before was. */
+export function keepClear() {
+  const were = [...spots.values()];
+  spots.clear();
+  const yes = holding != null && document.querySelector(".asking [data-key='0 yes']").getBoundingClientRect();
+  const isOver = (old) => yes.left < old.right && yes.right > old.left && yes.top < old.bottom && yes.bottom > old.top;
+  if (!yes || !were.some(isOver)) return;
+  gap = Math.ceil(Math.max(...were.map((old) => old.bottom)) - yes.top) + 10;
+  page.refresh();
 }
 
 // --- Going on ---
@@ -132,15 +182,18 @@ function without(item, missed) {
 
 // --- Drawing ---
 
-export function question(list, n, aside) {
+/** `isNew` says that another screen was on show until now. */
+export function question(list, n, aside, isNew) {
   const item = list[n];
   const { ask, q, on, rows, answers } = item;
   current = item.place;
   const isOk = q.kind === "ok";
+  if (isOk && (isNew || request !== q.seal)) hold(q.seal);
   const all = answers.every(Boolean);
   const odd = answers.some(isOdd);
   const note = noteOf(item);
-  const showNote = noteOpen || odd || !!note;
+  const noteWaits = noteLeft(item) != null;
+  const showNote = noteOpen || odd || !!note || noteWaits;
   const undo = n > 0 && list[n - 1].place === last && list[n - 1].done && list[n - 1];
   const refused = rows.map((row) => phone.refusedAt(phone.placeOf({ ask: ask.id, q: q.id, row: row.name, revision: on }))).filter(Boolean);
   const newer = phone.kept().on[ask.guided.revision]?.moved && ask.guided.revision;
@@ -170,21 +223,22 @@ export function question(list, n, aside) {
       h("div", { class: "mut" }, `${ask.text} · ${n + 1} of ${list.length}`),
       ask.guided.setup && h("p", { class: "setup" }, ask.guided.setup),
       heading(isOk && h("small", {}, "OK to go ahead? "), q.text),
-      isOk && [ask.why && h("p", {}, ask.why), h("p", { class: "mut" }, "Yes allows exactly this and nothing else.")],
+      isOk && [ask.why && h("p", {}, ask.why), h("p", { class: "mut" }, "Yes allows exactly this and nothing else."), ways(item)],
       hint(q),
       before(item),
       refused.map((e) => h("p", { class: "held" }, `Your answer “${e.about.said}” wasn't taken: ${e.why}.`)),
     ),
     h(
       "div",
-      { class: "ways", "data-key": "ways" },
-      ways(item),
+      { class: `ways ${isOk ? "after" : ""}`, "data-key": "ways" },
+      !isOk && ways(item),
       showNote &&
         h(
           "label",
           { class: "why", "data-key": "note" },
           h("span", {}, asks),
           h("textarea", { rows: "2", maxlength: NOTE, placeholder: "Optional. A few words help the agent.", oninput: (event) => writeNote(item, event.target.value) }, note),
+          noteWaits && h("span", { class: "held", "data-key": "not sent" }, `Not sent yet. ${goesWith(isOk, all)}`),
         ),
       h(
         "div",
@@ -201,6 +255,11 @@ export function question(list, n, aside) {
       ),
     ),
   ];
+}
+
+function goesWith(isOk, isAnswered) {
+  if (!isOk) return "The note goes with your answer. Not sure and Skip count too.";
+  return isAnswered ? "To send it, tap Yes or No again." : "The note goes with your Yes or No.";
 }
 
 function far(n, of) {
@@ -227,15 +286,26 @@ function before({ q, on, rows }) {
 /** The buttons or the box to answer with. */
 function ways(item) {
   const { q, rows, answers } = item;
+  const isOk = q.kind === "ok";
   const answer = (row, value) => {
+    if (isOk && (holding != null || early)) return void (early = false);
     noteOpen ||= q.kind === "pick" && value === ELSE;
-    put(item, row, { value });
+    if (isOk) {
+      put(item, row, { value }, clean(noteOf(item)));
+      phone.draft(item.place, { note: undefined, was: undefined }, about(item));
+    } else {
+      put(item, row, { value });
+    }
     settle(item);
   };
   const choice = (n, value, label) =>
-    button({ class: "big", "data-key": `${n} ${value}`, "aria-pressed": String(answers[n]?.value === value), "aria-label": rows[n].name && `${rows[n].name}: ${label}`, onclick: () => answer(rows[n], value) }, label);
+    button({ class: "big", disabled: isOk && holding != null, "data-key": `${n} ${value}`, "aria-pressed": String(answers[n]?.value === value), "aria-label": rows[n].name && `${rows[n].name}: ${label}`, onclick: () => answer(rows[n], value) }, label);
 
-  if (q.kind === "ok") return h("div", { class: "pair" }, choice(0, "yes", "Yes, go ahead"), choice(0, "no", "No"));
+  if (isOk) {
+    const pair = h("div", { class: "pair", "data-key": "ok" }, choice(0, "yes", "Yes, go ahead"), choice(0, "no", "No"));
+    if (gap) pair.style.paddingTop = `${gap}px`;
+    return pair;
+  }
   if (q.kind === "pick") return h("div", { class: "stack" }, [...q.pick, ELSE].map((one) => choice(0, one, one)));
   if (q.kind !== "yes-no") return box(item);
   if (!rows[0].name) return h("div", { class: "pair" }, choice(0, "yes", "Yes"), choice(0, "no", "No"));

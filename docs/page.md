@@ -128,12 +128,14 @@ after that, as an older version refuses a settings file with names it doesn't kn
 
 - **First it asks which revision you have**, and says where that shows. If it is another one, pick it or type what it shows.
   Answers about it are kept apart, and the questions stay open for the agent to decide about.
-- **An answer as expected moves on by itself.** Any other stays, and asks what happened. A note is always optional. Not sure
-  means that you tried and couldn't say, and Skip that you didn't try.
+- **An answer as expected moves on by itself.** Any other stays, and asks what happened. A note is always optional. It
+  goes with an answer, and until there is one the page says that it isn't sent. At an OK it goes only with a tap on Yes or No.
+  Not sure means that you tried and couldn't say, and Skip that you didn't try.
 - **Change** takes you back to your last answer, and All questions shows every one. The browser's Back goes back one screen.
   What you typed without saving is saved when you leave the question, or stays in its box if it can't be.
 - **OK to go ahead** shows the whole of what is asked. Only a Yes there is permission, and only for what it says. It is never
-  part of "I'm not testing the other 4", and shows as given only once the server has it.
+  part of "I'm not testing the other 4", and shows as given only once the server has it. Yes and No work a second after the
+  request appears, so that a tap meant for the question before can't answer it.
 - **Copy for the agent** gives you a line to paste into the agent's chat, with the path of the results file and every OK in
   full. It shows once all your answers have arrived. You can stop early and copy what there is.
 - **A new revision** asks again only what wasn't fine. If one arrives while you are testing, your answers stay with the one you

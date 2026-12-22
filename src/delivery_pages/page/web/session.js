@@ -3,11 +3,11 @@
 
 import { button, go, heading, LIST, live, may, page, route, toAsk } from "./common.js";
 import { h, patch, plural, shortWhen } from "./dom.js";
-import { leave, NOTE, put, question, spread, unsaved } from "./question.js";
+import { keepClear, leave, NOTE, put, noteSpots, question, spread, unsaved } from "./question.js";
 import { mark, resultsPage, WIDE } from "./results.js";
 import { send, sendSoon, WHY, writeFile } from "./sending.js";
 import { copyButton, forgetCopy, notTaken, sent, waitingNote } from "./status.js";
-import { clean, isConfirmed, items, message, noticedOn, onOf, revision, round, same } from "./testing.js";
+import { clean, isConfirmed, items, message, noteLeft, noticedOn, onOf, revision, round, same } from "./testing.js";
 import * as phone from "./unsent.js";
 
 const FILE_EVERY = 30_000;
@@ -46,11 +46,13 @@ export function refresh() {
     shown = null;
     seen = {};
     root.replaceChildren();
+    keepClear();
     return false;
   }
   follow();
   const { name, kind, parts } = screen();
   const fresh = h("div", {}, parts);
+  noteSpots();
   root.className = `wrap ${kind ?? ""}`;
   if (name === shown) {
     patch(root, fresh);
@@ -58,6 +60,7 @@ export function refresh() {
     shown = name;
     root.replaceChildren(...fresh.childNodes);
     scrollTo(0, 0);
+    keepClear();
     root.querySelector("h1").focus({ preventScroll: true }); // So that a screen reader reads it.
   }
   return true;
@@ -85,7 +88,7 @@ function screen() {
   if (n >= 0) {
     const rev = list[n].ask.guided.revision;
     if (rev && !phone.kept().on[rev]) return { name: `on ${rev}`, parts: begin(rev, true) };
-    return { name: list[n].place, kind: "asking", parts: question(list, n, everyQuestion(list, list[n].place)) };
+    return { name: list[n].place, kind: "asking", parts: question(list, n, everyQuestion(list, list[n].place), shown !== list[n].place) };
   }
   const first = list.find((i) => !i.done && !isConfirmed(i.ask.guided.revision)) ?? list.find((i) => !i.done) ?? list[0];
   return a || !first ? { name: "gone", parts: gone() } : { name: "begin", parts: begin(first.ask.guided.revision) };
@@ -175,8 +178,9 @@ function begin(rev, here = false) {
 function everyQuestion(list, place) {
   const line = (i) => {
     const typed = i.place !== place && unsaved(i);
+    const note = i.place !== place && noteLeft(i);
     const marks = i.rows.map((row, n) => h("span", {}, row.name && `${row.name} `, mark(i.answers[n])));
-    return h("a", { class: "line3", href: `#${toAsk(i)}`, "aria-current": i.place === place && "step" }, h("span", {}, i.q.text), h("span", { class: "marks" }, marks, typed && h("span", { class: "held" }, `Typed, not saved: ${typed}`)));
+    return h("a", { class: "line3", href: `#${toAsk(i)}`, "aria-current": i.place === place && "step" }, h("span", {}, i.q.text), h("span", { class: "marks" }, marks, typed && h("span", { class: "held" }, `Typed, not saved: ${typed}`), typeof note === "string" && h("span", { class: "held" }, `Note, not sent: ${note || "taken out"}`)));
   };
   return [...new Set(list.map((i) => i.ask))].map((ask) => h("section", { class: "card tight" }, h("h2", {}, ask.text), list.filter((i) => i.ask === ask).map(line)));
 }
@@ -214,10 +218,16 @@ function review(also) {
   ];
 }
 
-/** Only once the server has every answer and the file has them too. Until then, why not. */
+/** Only once the server has every answer and note, and the file has them too. Until then, why not. */
 function handOver(d, list, left) {
   const { file } = d.answering;
   if (phone.kept().waiting.length || !file) return null;
+  const noted = list.find((i) => noteLeft(i) != null);
+  if (noted) {
+    const how = noted.q.kind === "ok" ? "It goes with a tap on Yes or No" : "It goes with an answer, and Not sure and Skip count too";
+    const text = [`A note isn't sent yet. ${how}. Then you can copy for the agent. `, h("a", { href: `#${toAsk(noted)}` }, noted.q.text)];
+    return h("div", { class: "note", "data-key": "hand over" }, text);
+  }
   if (!file.current) {
     if (Date.now() - fileTried > FILE_EVERY) {
       fileTried = Date.now();
