@@ -49,7 +49,7 @@ def running(given: Settings) -> Iterator[int]:
 
 @contextmanager
 def proxied(port: int, prefix: str, public_name: str) -> Iterator[tuple[int, list[str]]]:
-    """Like nginx with `location /prefix/ { proxy_pass http://127.0.0.1:port/; }`. Yields its port and what it was asked."""
+    """Like nginx with `location /prefix/ { proxy_pass http://127.0.0.1:port/; }`. Yields its port and what it hears."""
     asked: list[str] = []
 
     class Proxy(BaseHTTPRequestHandler):

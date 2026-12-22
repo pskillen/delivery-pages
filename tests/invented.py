@@ -105,9 +105,16 @@ def statuses() -> Data:
     return record(
         "every-status",
         "Every status there is",
-        [phase("all", "Steps in every state", "All of them seen"), phase("held", "Builds on hold"), phase("one", "One step, blocked")],
         [
-            *(step(s, "all", f"A step that is {s}", s) for s in ("todo", "active", "blocked", "done", "parked", "dropped")),
+            phase("all", "Steps in every state", "All of them seen"),
+            phase("held", "Builds on hold"),
+            phase("one", "One step, blocked"),
+        ],
+        [
+            *(
+                step(s, "all", f"A step that is {s}", s)
+                for s in ("todo", "active", "blocked", "done", "parked", "dropped")
+            ),
             ask_step,
             build("planning", "all", "Being planned", "active todo todo"),
             build("building", "all", "Being built", "done active todo"),
@@ -116,13 +123,20 @@ def statuses() -> Data:
             build("found", "all", "Failed its check", "done done failed", failure="One bed is in the shade all day."),
             build("fixing", "all", "Being fixed", "done done todo active", failure="Two gates open the wrong way."),
             build("fixed", "all", "Fixed and passed", "done done done done"),
-            build("h1", "held", "A blocked build", "done active todo", hold="blocked", **{"blocked-by": "Timber, due on Friday"}),
+            build(
+                "h1",
+                "held",
+                "A blocked build",
+                "done active todo",
+                hold="blocked",
+                **{"blocked-by": "Timber, due on Friday"},
+            ),
             build("h2", "held", "A parked build", "done active todo", hold="parked"),
             build("h3", "held", "A dropped build", "done active todo", hold="dropped"),
             build("lone", "one", "Alone", "done active todo", hold="blocked", **{"blocked-by": "x" * 100}),
         ],
         asks=[ask],
-    )  # fmt: skip
+    )
 
 
 def side_by_side() -> Data:
@@ -153,7 +167,14 @@ def skipping() -> Data:
     return record(
         "skipping",
         "Arrows that skip",
-        [phase("a", "Design"), phase("b", "Frames"), phase("c", "Soil", "Soil in"), phase("d", "Planting"), phase("m", "Music"), phase("e", "Party")],
+        [
+            phase("a", "Design"),
+            phase("b", "Frames"),
+            phase("c", "Soil", "Soil in"),
+            phase("d", "Planting"),
+            phase("m", "Music"),
+            phase("e", "Party"),
+        ],
         [
             step("a1", "a", "Sketch", "done"),
             step("a2", "a", "Guest list", "done"),
@@ -172,7 +193,7 @@ def skipping() -> Data:
             step("x1", "b", "Seeds", "todo"),
             step("e2", "e", "Bake", "todo", "b5"),
         ],
-    )  # fmt: skip
+    )
 
 
 def many() -> Data:
