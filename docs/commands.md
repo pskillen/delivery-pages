@@ -105,6 +105,56 @@ comes from an open ask.
 
 Other options: `--recommend`, `--why`, and `--doc` for something to read first.
 
+### Guided asks: having something tried
+
+To have a build tried, ask small questions that take a tap each instead of one long one. The page shows them with the
+answers so far, and the answers come back in `test-results.md` beside the record.
+
+```sh walkthrough-guided
+# Say what there is to try, and where it shows which one it is.
+delivery revision 2.0.0 "The first lamps" --on "The shed" --look "On the inside of the door"
+
+# One line for each question.
+delivery ask try-lights "Try the new lights" --revision 2.0.0 --setup "Wait until dark." --questions - <<'Q'
+Do the lights come on? [Front, Back]
+Does the gate stick? (expect no)
+How many lamps are lit? (number 0 to 60, expect 1 or more)
+What colour is the porch? (pick: Red, Green; expect Red)
+What does the label say? (text)
+Q
+
+# The owner may also answer in chat. `rest` stands for what has no answer yet, if one answer is expected of it.
+delivery answer try-lights q1.back=no --note "Only a flicker"
+delivery answer try-lights q3=7 q5="Shed, 12 V" rest=expected --noticed "The door squeaks"
+delivery results
+delivery results --read
+
+# Mended. Ask again about what wasn't fine, and nothing else.
+delivery revision 2.1.0 "A new fuse" --on "The shed" --retest try-lights --also try-lights.q2
+delivery answer try-lights rest=expected
+delivery results --compare
+```
+
+| Command | Effect |
+|---|---|
+| `delivery revision <id> "<what is new>"` | Adds something to try. With the id of one that exists, it changes that one |
+| `delivery revision <id> "<what is new>" --retest <ask>` | Also asks again, on this revision, whatever wasn't as expected, was skipped or unsure, or had no answer. `--also <ask>.<question>` adds more and `--all` asks everything. It names the rows it asks |
+| `delivery ask <id> "<what to try>" --questions <file>` | Makes a guided ask. `-` reads the questions from standard input. `delivery ask --help` shows every way to write one |
+| `delivery answer <ask> <question>=<answer> ...` | Records what the owner said in chat. `skipped` and `unsure` are answers too. The last answer closes the ask, and an answer can be changed later |
+| `delivery results` | Prints the results. `--compare` shows every revision side by side |
+| `delivery results --read` | Says that you have read them, which the page tells the owner. A delivery can't be finished before that |
+
+**Asking for permission.** A line that ends in `(ok)` asks to go ahead with one merge, push, release or deployment, and names
+it and its target: `Merge PR 12 into main? (ok)`. In the results, only a line that starts with `OK` is permission, and only
+for what it names. Everything else is an answer to a test, whatever its words. An OK never carries over to another revision:
+make a new ask. When the owner said yes in chat to exactly that question, record it with `--ok-in-chat`.
+
+**Before the first guided ask**, upgrade both this command, wherever agents use it, and the page's server. Older ones can't
+read a record that has one.
+
+Every change also writes `test-results.md`. If that fails, the change still stands and the command says so with a
+`WARNING`. The next change writes it again.
+
 ## Documents
 
 `delivery doc publish <file>` registers a file from the record's folder. The first time it needs `--step` and `--kind`.

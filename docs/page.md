@@ -1,10 +1,10 @@
 # The page
 
-`delivery serve` shows every delivery it can find on one read-only web page: what needs you, a diagram of where each phase
+`delivery serve` shows every delivery it can find on one web page: what needs you, a diagram of where each phase
 stands, what is happening now and next, and the documents. It is made for a phone first.
 
 > **There is no login.** Anyone who can reach the address can read every delivery and its documents. By default only your own
-> machine can. Before opening it to anything else, put a proxy with a login in front of it.
+> machine can. Nobody can change anything, unless you turn on [answering](#answering-on-the-page). Before opening it to anything else, put a proxy with a login in front of it.
 
 ## Start it
 
@@ -40,6 +40,8 @@ In `~/.config/delivery/config.toml`, or as variables, which win. Options given t
 | `quiet-hours` | `DELIVERY_QUIET_HOURS` | `2` | How long a step may be active with no change before the page says it has gone quiet |
 | `state` | `DELIVERY_STATE` | `~/.local/state/delivery` | Where it keeps all that it writes: when you last looked at each delivery, and copies of finished ones |
 | `archive-limit` | `DELIVERY_ARCHIVE_LIMIT` | `2000` | How many megabytes the copies of finished deliveries may take together |
+| `answering` | `DELIVERY_ANSWERING` | `off` | Who may answer guided asks: `off`, `this-machine` or `cloudflare-access`. See below |
+| `access-team`, `access-audience`, `access-email` | `DELIVERY_ACCESS_TEAM` and so on | none | For `cloudflare-access` only, and all three are needed there |
 | `forwards` | `DELIVERY_FORWARDS` | none | Old addresses that lead to deliveries here. See below |
 
 ```toml
@@ -86,6 +88,40 @@ location /notes/herb-garden/ {
 }
 ```
 
+## Answering on the page
+
+A [guided ask](commands.md#guided-asks-having-something-tried) can take its answers from the page. For now the page itself
+only shows the questions and answers as text; [the address that takes answers](answering.md) is there for the screens to
+come. It is the one address that changes a delivery, and it can only add or replace answers to guided asks. It is off unless
+you say who may use it:
+
+| `answering` | Who may answer |
+|---|---|
+| `off` | Nobody |
+| `this-machine` | Anyone using this computer. For a page that only this computer can open: the server won't start if `host` or `allowed-hosts` let others in, and it refuses what a proxy passes on. **A proxy that hides itself can't be told from this computer**, so never put one in front |
+| `cloudflare-access` | One person, who has signed in through [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/policies/access/) |
+
+```toml
+answering = "cloudflare-access"
+access-team = "example-team"            # The name before .cloudflareaccess.com.
+access-audience = "0123456789abcdef"    # The application's audience (AUD) tag.
+access-email = "gardener@garden.example"
+```
+
+With Cloudflare Access, every answer must come with the token that Access adds for someone who signed in. The server checks
+its signature against Cloudflare's published keys, then its team, audience, times and email address. So nobody can answer by
+reaching the server some other way, not even from the same machine. It has to be able to reach
+`<team>.cloudflareaccess.com` for the keys. The proxy must pass on the `Cf-Access-Jwt-Assertion` and `Host` headers.
+
+Whatever the setting, answers must come from the page itself: another website can't send them through your browser.
+
+**What this doesn't protect against.** Reading still needs no login of its own. Any program that can write the record's
+folder can write an answer into the record, and an agent that says the owner agreed in chat (`--ok-in-chat`) is believed.
+These lines are marked "from chat" in the results. An answer is as good as the machine and the agents on it.
+
+**Upgrade first.** Upgrade the command and the page's server together, before anyone writes a guided ask. Add these settings
+after that, as an older version refuses a settings file with names it doesn't know.
+
 ## What it shows
 
 - **Home** lists every delivery by repo: those that need you, those being worked on, and finished ones. A delivery's address is
@@ -93,7 +129,7 @@ location /notes/herb-garden/ {
 - **The diagram** draws itself from the record. Phases run from top to bottom, and those that can run at the same time share a
   row. Finished and far-off phases are folded, and so are more than three finished steps in a phase under way. An arrow that
   would pass over a row runs down the side. An arrow that others already imply is left out.
-- **Tap a step** for its question, outcome, stages, agents, pull requests and documents.
+- **Tap a step** for its question or guided questions with the answers so far, outcome, stages, agents, pull requests and documents.
 - **A step owned by another delivery** shows how that delivery stands, if the page can find its record.
 - **Since you last looked** counts from the end of your last visit, on any device. A visit ends after half an hour away.
 - **A record over 256 KB**, about 2,000 updates, counts as broken, because reading junk of that size would hold up the page.
@@ -134,8 +170,8 @@ folder.
 
 ## After a delivery is finished
 
-The server copies each finished delivery to `archive` in its `state` folder: the record, the versions of its documents,
-and the other files the page lists, up to 100 MB of those for each delivery, the smallest first. When the folder has gone, the
+The server copies each finished delivery to `archive` in its `state` folder: the record, `test-results.md` if
+it has guided asks, the versions of its documents, and the other files the page lists, up to 100 MB of those for each delivery, the smallest first. When the folder has gone, the
 page shows the copy at the same address.
 
 - **Before you delete the folder**, look at the top of the delivery's page. It says "Kept" when all that the page shows is in
