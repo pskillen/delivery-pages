@@ -61,6 +61,8 @@ def _read(text: str) -> tuple[MappingNode, dict[str, Any]]:
         raise Unreadable("its lists or maps are nested too deeply") from error
     except (YAMLError, ValueError) as error:
         raise Unreadable((str(error).splitlines() or ["not YAML"])[0]) from error
+    except Exception as error:  # The YAML library fails in many ways on a value that doesn't fit its tag.
+        raise Unreadable("a value doesn't fit the `!!` tag in front of it. Remove the tag") from error
     if not isinstance(root, MappingNode) or not isinstance(data, dict):
         raise Unreadable("the file must hold `field: value` lines, starting with `delivery:`")
     return root, data

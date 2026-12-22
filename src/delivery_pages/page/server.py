@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import logging
 from html import escape
 from importlib.resources import files
 from pathlib import Path
@@ -30,10 +31,12 @@ HEADERS = {
 WEB = {".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml"}
 THIS_MACHINE = ("localhost", "127.0.0.1", "[::1]")
 
+log = logging.getLogger(__name__)
+
 
 def create(settings: Settings, cwd: Path) -> FastAPI:
     patterns = settings.records or (str(repo_root(cwd) / settings.folder / "*"),)
-    records = Records(checked_pattern(p, cwd) for p in patterns)
+    records = Records((checked_pattern(p, cwd) for p in patterns), view.trial)
     looked = Looked(Path(settings.state).expanduser())
     hosts = {h.lower() for h in (*THIS_MACHINE, *settings.allowed_hosts)}
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, redirect_slashes=False)
@@ -46,7 +49,11 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
             text = f"This page isn't set up to be opened as {host}. Add that name to `allowed-hosts` in its settings.\n"
             response: Response = PlainTextResponse(text, status_code=421)
         else:
-            response = await answer(request)
+            try:
+                response = await answer(request)
+            except Exception:  # Answered here, because an answer made further out would lack the headers.
+                log.exception("can't answer %s", request.url.path)
+                response = PlainTextResponse("Something went wrong. The server's log says what.\n", status_code=500)
         response.headers.update(HEADERS)
         return response
 
@@ -140,7 +147,7 @@ def _page(title: str, root: str, body: str) -> Response:
 
 
 def _json(request: Request, data: Any) -> Response:
-    return _tagged(request, json.dumps(data, ensure_ascii=False).encode(), "application/json")
+    return _tagged(request, json.dumps(data, ensure_ascii=False).encode("utf-8", "replace"), "application/json")
 
 
 def _tagged(request: Request, content: bytes, kind: str) -> Response:

@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from serving import put, settings
 
 from delivery_pages import changes, page, store
-from delivery_pages.page import documents, records, server
+from delivery_pages.page import documents, records, server, view
 from delivery_pages.page.looked import Looked
 from delivery_pages.settings import Settings
 from delivery_pages.store import Refused
@@ -110,6 +110,87 @@ def test_a_record_that_was_never_good_is_listed(client, garden):
     assert client.get(f"{GARDEN}/").status_code == 404
 
 
+def _pipe(path):
+    path.unlink()
+    os.mkfifo(path)
+
+
+def _loop(path):
+    path.unlink()
+    path.symlink_to(path.name)
+
+
+def _folder(path):
+    path.unlink()
+    path.mkdir()
+
+
+ODD = {
+    "a tag that doesn't fit": lambda path: path.write_text("updated: !!bool maybe\n"),
+    "a time before the first": lambda path: path.write_text(
+        path.read_text().replace("updated: 2030-04-02T15:20Z", "updated: '0001-01-01T00:00+01:00'")
+    ),
+    "not text": lambda path: path.write_bytes(b"\xff\xfe"),
+    "too large": lambda path: path.write_text("#" * (records.LARGEST + 1)),
+    "a pipe": _pipe,
+    "a link to itself": _loop,
+    "a folder": _folder,
+}
+
+
+@pytest.mark.parametrize("known", [False, True], ids=["new", "known"])
+@pytest.mark.parametrize("harm", ODD.values(), ids=ODD)
+def test_one_odd_record_never_touches_another(client, tmp_path, garden, harm, known):
+    odd = put(tmp_path, invented.garden() | {"repo": "orchard"})
+    if known:
+        assert data(client, "/orchard/herb-garden")["problems"] == []
+    harm(odd)
+    assert data(client)["title"] == "Plant a herb garden"
+    assert client.get(f"{GARDEN}/").status_code == 200
+    home = data(client, "")
+    if known:
+        assert {d["repo"]: d["broken"] for d in home["deliveries"]} == {"allotment": False, "orchard": True}
+        assert data(client, "/orchard/herb-garden")["problems"]
+    else:
+        assert [r["path"] for r in home["unreadable"]] == [str(odd)]
+
+
+@pytest.mark.parametrize("part", ["store.read", "view._row", "view.delivery"])
+def test_a_fault_in_the_program_stays_with_its_record(tmp_path, garden, monkeypatch, part):
+    """Whatever the cause, even one nobody has thought of."""
+    module, name = part.split(".")
+    module = {"store": store, "view": view}[module]
+    right = getattr(module, name)
+
+    def faulty(given, *rest):
+        entry = given[0] if isinstance(given, list) else given
+        path = getattr(entry, "path", entry)
+        return {}["gone"] if "orchard" in str(path) else right(given, *rest)
+
+    monkeypatch.setattr(module, name, faulty)
+    odd = put(tmp_path, invented.garden() | {"repo": "orchard"})
+    client = TestClient(server.create(settings(tmp_path), tmp_path), base_url="http://localhost")
+    assert data(client)["title"] == "Plant a herb garden"
+    home = data(client, "")
+    assert [d["repo"] for d in home["deliveries"]] == ["allotment"]
+    assert [r["path"] for r in home["unreadable"]] == [str(odd)]
+
+
+def test_a_folder_whose_name_is_not_text(client, tmp_path, garden):
+    try:
+        folder = Path(os.fsdecode(os.fsencode(tmp_path) + b"/x/tmp/\xff"))
+        folder.mkdir(parents=True)
+    except OSError:
+        pytest.skip("this disk only takes names that are text")
+    (folder / "delivery.yaml").write_text("phases: [")
+    assert data(client, "")["unreadable"][0]["path"].endswith("/x/tmp/?/delivery.yaml")
+
+
+def test_a_time_long_ago(client, garden):
+    garden.write_text(garden.read_text().replace("updated: 2030-04-02T15:20Z", "updated: 0099-04-02T15:20Z"))
+    assert data(client)["updated"] == "0099-04-02T15:20:00Z"
+
+
 def test_reading_waits_for_no_lock_and_writes_nothing(client, garden):
     before = {p: p.stat().st_mtime_ns for p in garden.parent.rglob("*")}
     with store._writing(garden):
@@ -178,6 +259,15 @@ def test_every_answer_is_locked_down(client, garden, address):
     assert "unsafe" not in policy
     assert "http" not in policy
     assert headers["x-content-type-options"] == "nosniff"
+
+
+def test_a_failure_is_locked_down_too(tmp_path, garden, monkeypatch):
+    monkeypatch.setattr(view, "home", lambda *given: {}["gone"])
+    client = TestClient(server.create(settings(tmp_path), tmp_path), base_url="http://localhost")
+    answer = client.get("/data.json")
+    assert answer.status_code == 500
+    assert "default-src 'none'" in answer.headers["content-security-policy"]
+    assert "gone" not in answer.text
 
 
 @pytest.mark.parametrize("address", ["/", f"{GARDEN}/", f"{GARDEN}/docs/plan"])
@@ -313,6 +403,14 @@ def test_documents_that_cannot_be_shown(client, garden, tmp_path, monkeypatch):
     html = client.get(f"{GARDEN}/docs/plan").text
     assert "outside the delivery" in html
     assert "hidden" not in html
+    file.unlink()
+    file.symlink_to(file.name)
+    assert "has gone" in client.get(f"{GARDEN}/docs/plan").text
+    file.unlink()
+    file.write_text("Hi")
+    with monkeypatch.context() as patch:
+        patch.setattr(documents._MARKDOWN, "render", lambda *given: {}["gone"])
+        assert "can&#x27;t show this file" in client.get(f"{GARDEN}/docs/plan").text
     garden.write_text(garden.read_text().replace("docs/plan.md", "docs/plan.html"))
     assert "can&#x27;t show .html files yet" in client.get(f"{GARDEN}/docs/plan").text
     assert client.get(f"{GARDEN}/docs/nothing").status_code == 404

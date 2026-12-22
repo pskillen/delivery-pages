@@ -453,6 +453,11 @@ def test_no_failure_is_a_traceback(record, delivery, monkeypatch):
     before = record.read_bytes()
     record.write_bytes(before.replace(b"asks: []", b"asks: " + b"[" * 3000 + b"]" * 3000))
     assert "nested too deeply" in delivery.refused("check")
+    for value in (b"!!bool maybe", b"!!int soon", b"!!float x", b"!!timestamp soon", b"!!set 3", b"!!null 3"):
+        record.write_bytes(before + b"finished: " + value + b"\n")
+        assert "Please report it" not in delivery.refused("check"), value
+    record.write_bytes(before + b"finished: !!bool maybe\n")
+    assert "a value doesn't fit the `!!` tag in front of it. Remove the tag" in delivery.refused("check")
     record.write_bytes(before)
     for text in ("\udcff", "bell\a", "two\u2028lines"):
         assert "ordinary characters" in delivery.refused("log", text)

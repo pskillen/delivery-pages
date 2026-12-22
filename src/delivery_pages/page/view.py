@@ -1,5 +1,6 @@
 """What the browser is given to draw. The facts are worked out here, by the same model the command uses."""
 
+import json
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import asdict, replace
@@ -11,6 +12,15 @@ from ..model import Delivery, Step
 from .records import Entry, moment
 
 Lookup = Callable[[str, str], list[Entry]]
+
+
+def trial(entry: Entry) -> None:
+    """Fails if `entry` can't be shown."""
+
+    def alone(repo: str, slug: str) -> list[Entry]:
+        return []
+
+    json.dumps([_row(entry, alone), delivery([entry], alone, None, 0)], ensure_ascii=False).encode()
 
 
 def home(entries: list[Entry], lookup: Lookup, quiet_hours: float) -> dict[str, Any]:
@@ -113,4 +123,4 @@ def _overall(d: Delivery) -> str:
 
 
 def _time(at: datetime) -> str:
-    return at.strftime("%Y-%m-%dT%H:%M:%SZ")
+    return at.replace(tzinfo=None).isoformat(timespec="seconds") + "Z"

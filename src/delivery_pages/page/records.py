@@ -1,10 +1,13 @@
 """Keeps the records the page shows: finds them, re-reads those that changed, and remembers the last good version."""
 
 import glob
+import logging
+import os
+import stat
 import threading
 import time
-from collections.abc import Iterable
-from dataclasses import dataclass
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -13,8 +16,13 @@ from ..model import Delivery
 from ..words import RECORD_NAME
 
 LOOK_AGAIN_SECONDS = 1.0
+LARGEST = 1_000_000  # Bytes. Reading more would keep every other record waiting.
+
+NEVER = datetime(1970, 1, 1, tzinfo=UTC)
 
 Signature = tuple[int, int, int]
+
+log = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -22,14 +30,8 @@ class Entry:
     path: Path
     signature: Signature | None
     delivery: Delivery | None  # The last good version. None if there has been none since the page started.
+    updated: datetime = NEVER  # When that version changed, by its own account or the file's.
     problems: tuple[str, ...] = ()  # What is wrong with the file now.
-
-    @property
-    def updated(self) -> datetime:
-        """When the record last changed, by its own account or else the file's."""
-        if self.delivery and self.delivery.updated:
-            return moment(self.delivery.updated)
-        return datetime.fromtimestamp(self.signature[0] / 1e9 if self.signature else 0, UTC)
 
 
 def moment(text: str) -> datetime:
@@ -46,8 +48,11 @@ def checked_pattern(pattern: str, base: Path) -> str:
 
 
 class Records:
-    def __init__(self, patterns: Iterable[str]):
+    """`trial` is given each new version, and fails if that can't be shown. Such a version counts as broken."""
+
+    def __init__(self, patterns: Iterable[str], trial: Callable[[Entry], object] = lambda entry: None):
         self.patterns = tuple(patterns)
+        self._trial = trial
         self._lock = threading.Lock()
         self._entries: dict[Path, Entry] = {}
         self._looked = float("-inf")
@@ -66,19 +71,32 @@ class Records:
 
     def _look(self) -> None:
         # `glob` reads only the folders a pattern names, and passes over hidden ones.
-        paths = {Path(found).resolve() for pattern in self.patterns for found in glob.glob(pattern)}
-        self._entries = {path: _read(path, self._entries.get(path)) for path in sorted(paths)}
+        # `realpath` takes links that lead round in a circle, which `Path.resolve` may not.
+        paths = {Path(os.path.realpath(found)) for pattern in self.patterns for found in glob.glob(pattern)}
+        self._entries = {path: self._read(path, self._entries.get(path)) for path in sorted(paths)}
 
-
-def _read(path: Path, before: Entry | None) -> Entry:
-    good = before.delivery if before else None
-    try:
-        found = path.stat()
-        signature = (found.st_mtime_ns, found.st_size, found.st_ino)
-        if before and before.signature == signature:
-            return before
-        return Entry(path, signature, store.read(path))
-    except store.Broken as broken:
-        return Entry(path, signature, good, tuple(broken.problems))
-    except (store.Refused, OSError) as error:  # Unreadable just now, so there is no signature: try again next time.
-        return Entry(path, None, good, (str(error),))
+    def _read(self, path: Path, before: Entry | None) -> Entry:
+        """Never fails: whatever is wrong with one record is told in its own entry, and the others don't notice."""
+        last = before or Entry(path, None, None)
+        signature = None  # Without one, it is read again next time.
+        try:
+            found = path.stat()
+            signature = (found.st_mtime_ns, found.st_size, found.st_ino)
+            if last.signature == signature:
+                return last
+            if not stat.S_ISREG(found.st_mode):  # Reading a pipe would wait for ever.
+                return replace(last, signature=signature, problems=("it isn't an ordinary file",))
+            if found.st_size > LARGEST:
+                return replace(last, signature=signature, problems=("it is too large to be a record",))
+            delivery = store.read(path)
+            updated = moment(delivery.updated) if delivery.updated else datetime.fromtimestamp(found.st_mtime, UTC)
+            entry = Entry(path, signature, delivery, updated)
+            self._trial(entry)
+            return entry
+        except store.Broken as broken:
+            return replace(last, signature=signature, problems=tuple(broken.problems))
+        except (store.Refused, OSError) as error:  # Perhaps only just now.
+            return replace(last, signature=None, problems=(str(error),))
+        except Exception as error:
+            log.warning("can't show %s", path, exc_info=True)
+            return replace(last, signature=signature, problems=(f"the page can't show it ({error!r})",))

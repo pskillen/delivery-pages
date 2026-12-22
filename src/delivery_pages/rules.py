@@ -7,7 +7,7 @@ rule can rely on the fields it reads. Each message names the item, what is wrong
 import re
 import unicodedata
 from collections.abc import Callable, Iterator
-from datetime import datetime
+from datetime import UTC, datetime
 from difflib import get_close_matches
 from pathlib import PurePosixPath
 from typing import Any
@@ -67,9 +67,13 @@ def _time(value: Any) -> str | None:
     if wrong:
         return wrong
     try:
-        datetime.fromisoformat(value)
+        moment = datetime.fromisoformat(value)
     except ValueError:
         return f"can't be {value!r}: there is no such time"
+    try:
+        moment.astimezone(UTC)
+    except (ValueError, OverflowError, OSError):
+        return f"can't be {value!r}: it is too near the first or last year there is to put in UTC"
     return None
 
 

@@ -132,7 +132,7 @@ def as_sent(data: dict) -> dict:
     from delivery_pages.page import view
     from delivery_pages.page.records import Entry
 
-    entry = Entry(Path("delivery.yaml"), (0, 0, 0), Delivery.load(data))
+    entry = Entry(Path("delivery.yaml"), None, Delivery.load(data))
     return json.loads(json.dumps(view.delivery([entry], lambda repo, slug: [], None, 2)))
 
 

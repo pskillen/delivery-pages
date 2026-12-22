@@ -1,6 +1,8 @@
 """Shows one of a delivery's documents: simply rendered Markdown, or plain text."""
 
 import hashlib
+import logging
+import os
 import re
 from html import escape
 from pathlib import Path
@@ -8,6 +10,8 @@ from pathlib import Path
 from markdown_it import MarkdownIt
 
 from ..model import Doc
+
+log = logging.getLogger(__name__)
 
 LARGEST = 2_000_000  # Bytes.
 MARKDOWN = (".md", ".markdown")
@@ -51,20 +55,27 @@ _MARKDOWN = _renderer()
 
 def html(folder: Path, doc: Doc) -> str:
     """The document as safe HTML, or a sentence on why it can't be shown."""
-    path = (folder / doc.path).resolve()
-    if not path.is_relative_to(folder.resolve()):  # Through a link.
+    try:
+        return _html(folder, doc)
+    except OSError as error:
+        return _sorry(f"The file can't be read: {error.strerror}.")
+    except Exception:
+        log.warning("can't show %s", folder / doc.path, exc_info=True)
+        return _sorry(f"The page can't show this file: {doc.path}.")
+
+
+def _html(folder: Path, doc: Doc) -> str:
+    path = Path(os.path.realpath(folder / doc.path))  # It takes links that lead round in a circle.
+    if not path.is_relative_to(os.path.realpath(folder)):  # Through a link.
         return _sorry("This file is outside the delivery's folder, so it isn't shown.")
     kind = path.suffix.lower()
     if kind not in (*MARKDOWN, *PLAIN):
         return _sorry(f"The page can't show {kind or 'this kind of'} files yet. This one is {doc.path}.")
-    try:
-        if not path.is_file():
-            return _sorry(f"The file has gone: {doc.path}.")
-        if path.stat().st_size > LARGEST:
-            return _sorry(f"This file is too large to show: {doc.path}.")
-        content = path.read_bytes()
-    except OSError as error:
-        return _sorry(f"The file can't be read: {error.strerror}.")
+    if not path.is_file():
+        return _sorry(f"The file has gone: {doc.path}.")
+    if path.stat().st_size > LARGEST:
+        return _sorry(f"This file is too large to show: {doc.path}.")
+    content = path.read_bytes()
     text = content.decode("utf-8", "replace")
     changed = doc.hash and doc.hash != f"sha256:{hashlib.sha256(content).hexdigest()}"
     note = f'<p class="card">The file has changed since version {doc.version} was published.</p>' if changed else ""

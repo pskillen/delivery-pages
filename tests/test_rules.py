@@ -216,6 +216,8 @@ def change(data, path, value):
         ("steps.1.id", "survey", "this id is already used"),
         ("steps.0.changed", "yesterday", "2030-01-31T09:30Z"),
         ("steps.0.changed", "2030-02-31T09:30Z", "there is no such time"),
+        ("updated", "0001-01-01T00:00+01:00", "to put in UTC"),
+        ("updates.0.at", "9999-12-31T23:59-01:00", "to put in UTC"),
         ("asks.0.step", "dig", "there is no step called dig"),
         ("asks.0.doc", "seeds", "there is no doc called seeds"),
         ("asks.0.answer", "Mint", "have `state: answered` and an `answer` together"),
