@@ -52,7 +52,7 @@ QUESTIONS_HELP = """\
 --questions makes a guided ask: a few small questions, which the owner can answer on the page. One line for each:
   Do the lights come on?                           yes or no, and yes is expected
   Does the gate stick? (expect no)
-  Does it open? [Front, Back]                      an answer for each of up to six
+  Does it open? [Front, Back]                      yes or no for each of up to six
   How many are lit? (number 0 to 60, expect 1 or more)
   How loud is it? (number dB, suggest near 40)
   What colour is it? (pick: Red, Green; expect Red)

@@ -37,7 +37,8 @@ What a program needs to know to show [guided asks](record.md#guided-asks) and se
 
 - `guided` is null in a plain ask.
 - **`kind`** is `yes-no`, `number`, `pick`, `text` or `ok`. A `pick` also offers `Something else`, which isn't in the list.
-- **`rows`** always has at least one row. Its `name` is null when the question has no rows of its own.
+- **`rows`** always has at least one row. Its `name` is null when the question has no rows of its own. Only a
+  `yes-no` question can have them.
 - **`asked`** in a row says whether it is being asked on this revision. When it isn't, and it was fine before,
   `fine_before` is true and `fine_on` is the revision it was fine on, or null if that has none. It is false if the last answer
   on any other revision wasn't fine. Other rows can still be answered, except an `ok`.

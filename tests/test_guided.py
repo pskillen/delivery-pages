@@ -86,7 +86,7 @@ def test_questions_as_an_agent_types_them():
     [
         ("Trim? (number -3.5 to 3.5 dB)", {"type": "number", "min": -3.5, "max": 3.5, "unit": "dB"}),
         ("Trim? (number)", {"type": "number"}),
-        ("Lit? [Front] (number, expect 5)", {"rows": ["Front"], "type": "number", "expect": "5"}),
+        ("Lit? [Front] (expect no)", {"rows": ["Front"], "expect": "no"}),
         ("Which? (pick: A (left), B)", {"pick": ["A (left)", "B"]}),
         ("Lit? (expect yes)", {"expect": "yes"}),
     ],
@@ -125,6 +125,9 @@ def test_no_questions_at_all(record, delivery, monkeypatch):
     (record.parent / "none.txt").write_text("\n")
     assert "there are no questions" in delivery.refused("ask", "a", "A", "--questions", "none.txt")
     assert "can't read" in delivery.refused("ask", "a", "A", "--questions", "gone.txt")
+    (record.parent / "rows.txt").write_text("How many bars? [Front, Back] (number)\n")
+    said = delivery.refused("ask", "a", "A", "--questions", "rows.txt")
+    assert "question q1: only a yes-or-no question takes rows. Ask one question per row" in said
     assert "--setup is for an ask with --questions" in delivery.refused("ask", "a", "A", "--setup", "x")
     assert "--revision is for" in delivery.refused("ask", "a", "A", "--revision", "x")
 
@@ -203,6 +206,9 @@ Q = "asks.0.questions"
         (f"{Q}.2.expect", "61 or more", "outside 0 to 60"),
         (f"{Q}.2.expect", "-1 or less", "outside 0 to 60"),
         (f"{Q}.1.type", "yes-no", "Use one of: number, text, ok"),
+        (f"{Q}.2.rows", ["Front"], "question q3: only a yes-or-no question takes rows"),
+        (f"{Q}.4.rows", ["Front"], "question q5: only a yes-or-no question takes rows"),
+        (f"{Q}.5.rows", ["Front"], "question q6: only a yes-or-no question takes rows"),
         (f"{Q}.6.rows", ["Test site"], "an (ok) takes no rows"),
         (f"{Q}.6.expect", "yes", "an (ok) expects nothing"),
         ("revisions.0.id", "2.0", "revision 2.0: this id is already used"),

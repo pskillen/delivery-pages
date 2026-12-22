@@ -18,7 +18,7 @@ Data = dict[str, Any]
 
 HOW = (
     "A question is for yes or no unless it ends with (number), (pick: A, B), (text) or (ok). "
-    "Rows go before that, such as [Front, Back]"
+    "Only one for yes or no takes rows, such as: Does it open? [Front, Back] (expect no)"
 )
 _NUMBER_TYPE = re.compile(rf"number(?: ({NUMBER}) to ({NUMBER}))?(?: ([^\d,;]+))?")
 
