@@ -224,6 +224,9 @@ def test_the_facts_come_from_the_model(client, garden):
         ([invented.step("a", "p", "A", "todo")], "todo"),
         ([invented.step("a", "p", "A", "done"), invented.step("b", "p", "B", "todo")], "active"),
         ([invented.step("a", "p", "A", "done"), invented.step("b", "p", "B", "dropped")], "done"),
+        ([invented.step("a", "p", "A", "done"), invented.step("b", "p", "B", "parked")], "parked"),
+        ([invented.step("a", "p", "A", "parked"), invented.step("b", "p", "B", "dropped")], "parked"),
+        ([invented.step("a", "p", "A", "dropped")], "dropped"),
         ([invented.owner("a", "p", "A")[0]], "active"),
         ([], "todo"),
     ],
@@ -241,6 +244,19 @@ def test_an_external_step_shows_how_its_owner_stands(client, tmp_path, steps, st
     assert (after["steps"][0]["status"], after["steps"][0]["external_known"]) == (status, True)
     assert after["phases"][0]["status"] == status
     assert (after["steps"][0]["blocked_by"] is not None) == (status == "blocked")
+
+
+@pytest.mark.parametrize(
+    ("statuses", "status"),
+    [(["done", "parked"], "done"), (["dropped"], "dropped"), (["parked"], "parked"), ([], "done")],
+)
+def test_an_external_step_whose_owner_has_finished(client, tmp_path, statuses, status):
+    outside = invented.step("roof", "p", "The roof", "todo", kind="external", external="shed/roof")
+    put(tmp_path, invented.record("main", "Main", [invented.phase("p", "P")], [outside]))
+    steps = [invented.step(s, "p", s, s) for s in statuses]
+    roof = invented.record("roof", "Roof", [invented.phase("p", "P")], steps, finished="2030-04-02T15:20Z")
+    put(tmp_path, roof | {"repo": "shed"})
+    assert data(client, "/allotment/main")["steps"][0]["status"] == status
 
 
 def test_nothing_is_sent_twice_while_nothing_changes(client, garden):

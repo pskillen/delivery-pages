@@ -111,15 +111,17 @@ def _external(step: Step, lookup: Lookup) -> Step:
 def _overall(d: Delivery) -> str:
     """How a whole delivery stands, for a step in another one. Never "needs you": that is about this delivery's asks."""
     statuses = {s.status for s in d.steps}
-    if d.finished:
-        return w.DONE
     if statuses & {w.ACTIVE, w.NEEDS_YOU}:
         return w.ACTIVE
     if w.BLOCKED in statuses:
         return w.BLOCKED
-    if not statuses or statuses == {w.TODO}:
-        return w.TODO
-    return w.ACTIVE if w.TODO in statuses else w.DONE
+    if w.TODO in statuses:
+        return w.TODO if statuses == {w.TODO} else w.ACTIVE
+    if not statuses:
+        return w.DONE if d.finished else w.TODO
+    if w.DONE in statuses and (d.finished or w.PARKED not in statuses):
+        return w.DONE
+    return w.PARKED if w.PARKED in statuses else w.DROPPED
 
 
 def _time(at: datetime) -> str:
