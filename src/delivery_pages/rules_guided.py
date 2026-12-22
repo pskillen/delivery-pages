@@ -115,7 +115,7 @@ def an_ok_asks_for_one_action(data: Data) -> Iterator[str]:
             if q.expect:
                 yield f"{where}: an (ok) expects nothing. The owner decides. Remove `expect`"
             if found := _NEVER_AN_OK.search(q.text):
-                yield f"{where}: an (ok) can't be about {found[0].lower()}. Ask that in chat, or leave the word out"
+                yield f"{where}: an (ok) can't be about {found[0].lower()}. Ask that in chat"
             action = _ACTION.match(q.text)
             if not action or not set(re.findall(r"[\w./#-]*\w", action[1].lower())) - _NAMES_NOTHING:
                 yield (
