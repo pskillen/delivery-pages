@@ -3,7 +3,7 @@
 A live window into how a piece of work is progressing when AI agents are doing most of it.
 
 Each delivery is one YAML file. Agents change it through a small command, `delivery`, which refuses changes that don't add
-up. A read-only page draws the diagram, what needs you, what's happening now and next, and the documents. Nobody redraws
+up. A page draws the diagram, what needs you, what's happening now and next, and the documents. Nobody redraws
 diagrams by hand, so they can't go stale.
 
 ![An invented delivery on the page: a question for the owner, a diagram of the phases and what is happening now](docs/page.png)
@@ -56,6 +56,8 @@ of it before exposing it any further.
 
 - [The page](docs/page.md): settings, running it behind a proxy, and [how it looks on a phone](docs/phone.png).
 - [Commands](docs/commands.md): everything `delivery` can do, for agents and people.
+- [Guided asks](docs/commands.md#guided-asks-having-something-tried): having the owner try a build with small questions, and
+  [how a page sends the answers](docs/answering.md).
 - [The record](docs/record.md): every field and rule, for editing by hand or reading from another program.
 
 ## Working on it

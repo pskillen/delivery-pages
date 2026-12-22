@@ -813,3 +813,41 @@ def test_a_finished_delivery_says_whether_its_folder_can_go(tmp_path, tab):
         tab.goto(f"http://127.0.0.1:{port}/allotment/herb-garden/docs/plan")
         tab.locator(".diagram img").wait_for()
         assert tab.evaluate("document.querySelector('.md img').naturalWidth") == 1
+
+
+def test_a_guided_ask_is_shown_as_text(tab, site):
+    """The questions and answers so far. Nothing to answer with yet."""
+    tab.goto(f"{site}allotment/guided-tests/")
+    assert "6 questions on 2.1, 4 of 8 answered" in tab.locator(".needs-c").inner_text()
+    tab.locator(".needs-c").get_by_role("link").or_(tab.locator(".needs-c").get_by_role("button")).first.click()
+    sheet = tab.locator("dialog[open]")
+    text = sheet.inner_text()
+    for part in (
+        "Wait until dark.",
+        "Front: Yes",
+        "Back: No (not what was expected). After a minute",
+        "By the greenhouse: no answer yet",
+        "Not sure (from chat)",
+        "Merge PR 12 into main and deploy it to the test site?",
+        "Also noticed: WWW",
+    ):
+        assert part in text, part
+    assert sheet.locator("input, textarea, select").count() == 0
+
+
+def test_a_row_says_which_revision_it_was_fine_on(tab, tmp_path):
+    record = put(tmp_path, invented.tested())
+    record.write_text(record.read_text().replace("2030-04", "2025-04"))
+
+    def run(*args):
+        assert cli.main([*args, "--record", str(record)]) == 0
+
+    run("revision", "3.0", "Mended", "--retest", "lights")
+    run("revision", "1.0", "An older one")
+    run("answer", "lights", "q3=0", "--revision", "1.0")
+    with running(settings(tmp_path)) as port:
+        tab.goto(f"http://127.0.0.1:{port}/allotment/guided-tests/")
+        tab.locator(".needs-c").get_by_role("link").or_(tab.locator(".needs-c").get_by_role("button")).first.click()
+        text = tab.locator("dialog[open]").inner_text()
+    assert "Front: fine on 2.1" in text
+    assert "How many lamps are lit?\nnot asked again. Before: 0" in text

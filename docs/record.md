@@ -52,7 +52,7 @@ a single line, with the longest length in brackets. Times are UTC, `2030-04-01T0
 read as local time.
 
 **Delivery:** **`delivery`** (an id), **`repo`** (letters, digits, `.`, `_` and `-`), **`title`** (60), `updated`, `finished`, and the lists `phases`, `steps`,
-`asks`, `docs` and `updates`.
+`asks`, `docs` and `updates`. `revisions` and `answers` belong to [guided asks](#guided-asks).
 
 **Phase:** **`id`**, **`title`** (48), `led-by`, `milestone` (40).
 
@@ -78,7 +78,7 @@ read as local time.
 | `changed` | When its status or a stage last changed |
 
 **Ask:** **`id`**, **`step`**, **`text`** (140), **`state`** (`open`, `answered`, `withdrawn`), `recommend` (100), `why`
-(200), `doc`, `answer` (200), `asked`, `closed`.
+(200), `doc`, `answer` (200), `asked`, `closed`. One with `questions` is a [guided ask](#guided-asks).
 
 **Document:** **`id`**, **`step`**, **`kind`**, **`title`** (60), **`path`** (inside the record's folder), **`version`**,
 **`state`** (`draft`, `review`, `approved`, `read`), `for` (`owner` or `agents`), `approved` (the last approved version),
@@ -104,6 +104,85 @@ read as local time.
 | A blocked step says what it waits on | |
 | In a finished delivery every step is done, parked or dropped | |
 | Anchors, aliases and merges aren't allowed | One change would alter two places |
+
+## Guided asks
+
+An ask with `questions` is guided: the owner tries something and answers a few small questions about it. The answers stay
+in the record, by question, row and revision. They are also in `test-results.md` beside it, which the command and the page
+write again with every change, for agents to read. Don't edit that file.
+
+```yaml guided
+delivery: garden-lights
+repo: allotment
+title: Lights along the path
+phases:
+  - {id: lights, title: Lights}
+steps:
+  - {id: try-lights, phase: lights, title: Try the new lights, kind: owner, status: needs-you}
+revisions:
+  - {id: 2.0.0, title: The first lamps, on: The shed, look: On the inside of the door}
+  - {id: 2.1.0, title: Brighter lamps, on: The shed, look: On the inside of the door}
+asks:
+  - id: try-lights
+    step: try-lights
+    text: Try the new lights
+    state: open
+    setup: Wait until dark.
+    revision: 2.1.0
+    again: [q1.back, q2]
+    questions:
+      - {id: q1, text: Do the lights come on?, rows: [Front, Back], seal: 0cd99d5b}
+      - {id: q2, text: How many lamps are lit?, type: number, min: 0, max: 60, expect: 1 or more}
+      - {id: q3, text: What colour is the porch?, pick: [Red, Green]}
+answers:
+  - {ask: try-lights, q: q1, row: Front, revision: 2.0.0, value: 'yes', at: 2030-04-01T20:00:05Z, by: page}
+  - {ask: try-lights, q: q1, row: Back, revision: 2.0.0, value: 'no', note: Only a flicker, at: 2030-04-01T20:00:09Z, by: page}
+  - {ask: try-lights, q: q1, row: Back, revision: 2.1.0, value: 'yes', at: 2030-04-02T20:00:00Z, by: page}
+  - {revision: 2.1.0, note: The door squeaks, at: 2030-04-02T20:01:00Z, by: agent, read: 2030-04-02T20:01Z}
+```
+
+**A guided ask** also has **`questions`**, `setup` (300: what to do before starting), `revision` (what it is about), `again`
+(the rows asked again on this revision; without it, all are asked), and `read` (when an agent read the answers). It has no
+`recommend`. The commands work out its `answer`, such as `2 as expected, 1 not`.
+
+**Question:** **`id`** (`q1`, or any id), **`text`** (200), and:
+
+| Field | Meaning |
+|---|---|
+| `type` | `number`, `text` or `ok`. Without one it is yes or no, or a choice if there is a `pick` |
+| `pick` | 2 to 6 choices (40). "Something else" is always possible as well |
+| `rows` | Up to 6 names (24), each of which gets an answer. In a command a row is its name in small letters with hyphens, such as `q1.by-the-door` |
+| `expect` (60) | The answer if all is well. Yes-or-no questions expect `yes` unless this says `no`. For a number: `5`, `1 or more`, `5 or less` or `1 to 5` |
+| `suggest` (60) | Where a number or text will probably be. Nothing is judged by it |
+| `unit` (12), `min`, `max` | For a number |
+| `seal` | A sum of the text, type and unit, put there with the first answer |
+
+**Revision:** **`id`** (40: what the thing shows of itself, such as a version or a commit), **`title`** (60: what is new in
+it), `on` (40: what it runs on), `look` (100: where to see its id), `added`, and `by: page` when the owner named it on the
+page before any agent did. Such a one needs no title.
+
+**Answer:** **`at`** and **`by`** (`page` or `agent`), with `ask`, `q`, `row`, `revision`, and either a `value` or `missed`
+(`skipped` or `unsure`). `note` (500) is for more. An answer without a `q` is something noticed that
+no question asked: a `note`, with the `ask` it came with and the `revision` if there are any, and a `read` of its own.
+
+The page and the commands also keep, and you needn't write: `replaced` (what the owner had answered on the page, if chat
+replaced it before anyone had read it), `taps` (a sum of each time the page sent an answer to this row, to know one that is
+sent again) and `clock` (for an `ok`, when it was given by the page's own clock, if that isn't `at`).
+
+| Rule | Why |
+|---|---|
+| Only a Yes to a question of type `ok` is permission. It counts only on the revision it was asked about, while the question is as it was and the ask isn't withdrawn | "Yes, that works" must never pass for "yes, merge it" |
+| An `ok` has no rows, expects nothing, isn't asked `again`, and starts with one merge, push, release or deployment and names its target. It can't name a deletion, a reset, formatting or a payment as well | What was allowed is never in doubt |
+| A question with answers keeps its text, type and unit | An answer to other words would mean something else |
+| One answer for each row and revision. A later one takes its place, but an answer from the page that nobody has read stays beside one from chat | Nothing the owner wrote is lost unread |
+| Of what was noticed, one from the page for each ask and revision, and any number from chat | The same |
+| A guided ask is `answered` exactly when every row being asked has an answer. "Skipped" and "not sure" are answers | |
+| Its `answer` is what the commands work out | Nobody can write in an OK that wasn't given |
+| A delivery can't be finished while answers are unread | |
+
+**Upgrade the command and the page's server together, before anyone writes a guided ask.** To an older one a record with a
+guided ask is broken: the command refuses to touch it, and the page shows the last good version it remembers. Plain records
+work with either.
 
 ## Reading it from Python
 

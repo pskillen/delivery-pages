@@ -3,6 +3,9 @@
 import random
 from typing import Any
 
+from delivery_pages import guided
+from delivery_pages.model import Question
+
 Data = dict[str, Any]
 
 
@@ -263,7 +266,55 @@ def empty_phases() -> Data:
     )
 
 
-ALL = (garden, statuses, side_by_side, skipping, many, long_labels, nothing, empty_phases)
+def tested() -> Data:
+    """A guided ask with every type of question, half answered on its second revision, and one that is done."""
+    lights, ask = owner("lights", "all", "Try the lights")
+    questions = [
+        {"id": "q1", "text": "Do the lights come on?", "rows": ["Front", "Back", "By the greenhouse"]},
+        {"id": "q2", "text": "Does the gate stick?", "expect": "no"},
+        {"id": "q3", "text": "How many lamps are lit?", "type": "number", "min": 0, "max": 60, "expect": "1 or more"},
+        {"id": "q4", "text": "What colour is the porch?", "pick": ["Red", "Green"], "expect": "Red"},
+        {"id": "q5", "text": "What does the label say?", "type": "text"},
+        {"id": "q6", "text": "Merge PR 12 into main and deploy it to the test site?", "type": "ok"},
+    ]
+    for question in questions[:3]:
+        question["seal"] = guided.seal(Question.of(question))
+    ask |= {"text": "Try the new lights", "setup": "Wait until dark.", "revision": "2.1", "questions": questions}
+    ask |= {"asked": "2030-04-02T09:00Z"}
+    del ask["recommend"]
+
+    def given(name: str, revision: str, at: str, **more: Any) -> Data:
+        return {"ask": "lights", "q": name, "revision": revision, "at": f"2030-04-{at}:00Z", "by": "page"} | more
+
+    return record(
+        "guided-tests",
+        "Lights along the path",
+        [phase("all", "Lights")],
+        [lights],
+        asks=[ask],
+        updated="2030-04-02T15:20Z",
+        revisions=[
+            {"id": "2.0", "title": "The first lamps", "on": "The shed", "added": "2030-04-01T08:00Z"},
+            {
+                "id": "2.1",
+                "title": "Brighter lamps",
+                "on": "The shed",
+                "look": "On the door",
+                "added": "2030-04-02T08:00Z",
+            },
+        ],
+        answers=[
+            given("q1", "2.0", "01T20:00", row="Front", value="no", note="Only a flicker"),
+            given("q1", "2.1", "02T20:00", row="Front", value="yes"),
+            given("q1", "2.1", "02T20:01", row="Back", value="no", note="After a minute " * 30 + "it went out"),
+            given("q2", "2.1", "02T20:02", missed="unsure", by="agent"),
+            given("q3", "2.1", "02T20:03", value=7),
+            {"revision": "2.1", "note": "W" * 500, "at": "2030-04-02T20:04:00Z", "by": "page"},
+        ],
+    )
+
+
+ALL = (garden, statuses, side_by_side, skipping, many, long_labels, nothing, empty_phases, tested)
 
 
 def random_record(seed: int) -> Data:

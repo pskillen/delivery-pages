@@ -8,7 +8,9 @@ from datetime import datetime
 from typing import Any
 
 from .. import words as w
+from ..guided import Tests
 from ..model import Delivery, Step
+from . import asked
 from .records import Entry, moment
 
 Lookup = Callable[[str, str], list[Entry]]
@@ -66,7 +68,12 @@ def _brief(step: Step) -> dict[str, Any]:
 
 
 def delivery(
-    entries: list[Entry], lookup: Lookup, looked: str | None, quiet_hours: float, kept: dict[str, Any] | None = None
+    entries: list[Entry],
+    lookup: Lookup,
+    looked: str | None,
+    quiet_hours: float,
+    kept: dict[str, Any] | None = None,
+    answering: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The first of the records that claim one address, in full."""
     entry = entries[0]
@@ -78,6 +85,12 @@ def delivery(
     for step, shown in zip(d.steps, data["steps"], strict=True):
         shown["stages"] = _in_order(step.stages) if step.stages else None
         shown["external_known"] = step.external in known
+    del data["answers"]  # They are in `asks` and `noticed`.
+    tests = Tests(d)
+    for ask, shown in zip(d.asks, data["asks"], strict=True):
+        for name in ("questions", "setup", "revision", "again", "read"):
+            del shown[name]
+        shown["guided"] = asked.guided_ask(tests, ask) if ask.questions else None
     for doc in data["docs"]:
         doc["said"] = standing(doc["state"], doc["reader"])
         doc["kind"] = w.spoken(doc["kind"])
@@ -95,6 +108,8 @@ def delivery(
         "others": len(entries) - 1,
         "archived": entry.archived,
         "kept": kept,
+        "noticed": asked.noticed(tests),
+        "answering": answering or {"may": False, "why_not": "off", "file": None},
     }
 
 

@@ -23,6 +23,10 @@ class Settings:
     quiet_hours: float = 2.0
     state: str = "~/.local/state/delivery"
     archive_limit: int = 2000  # Megabytes, for all copies of finished deliveries together.
+    answering: str = "off"  # Who may answer guided asks on the page: "off", "this-machine" or "cloudflare-access".
+    access_team: str = ""  # For "cloudflare-access": the team, the application's audience, and who may answer.
+    access_audience: str = ""
+    access_email: str = ""
     forwards: tuple[str, ...] = ()  # Old addresses that lead to deliveries here: "/notes/pond=/deliveries/garden/pond".
 
     @classmethod
@@ -72,7 +76,7 @@ def _from_file(name: str, value: Any, default: Any) -> Any:
         return tuple(value)
     if isinstance(default, str):
         if not isinstance(value, str) or not value:
-            raise Refused(f"{name} must be text, such as {default}")
+            raise Refused(f"{name} must be text" + (f", such as {default}" if default else ""))
         return value
     whole = isinstance(default, int)
     if isinstance(value, bool) or not isinstance(value, int if whole else int | float) or not value > 0:

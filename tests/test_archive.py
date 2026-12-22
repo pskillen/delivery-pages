@@ -14,7 +14,7 @@ pytest.importorskip("fastapi", reason="needs `uv sync --extra page`")
 from fastapi.testclient import TestClient
 from serving import put, running, settings
 
-from delivery_pages import changes, cli, files, store
+from delivery_pages import changes, changes_guided, cli, files, store
 from delivery_pages.page import archive, records, server
 from delivery_pages.store import Refused
 
@@ -756,3 +756,26 @@ def test_a_delivery_comes_before_an_old_address(garden, tmp_path):
 
 def test_the_archive_is_beside_what_the_page_remembers(tmp_path):
     assert start(tmp_path).app.state.archive.folder == Path(tmp_path, "state/archive")
+
+
+def test_a_kept_copy_has_the_answers_and_the_results(garden, tmp_path, monkeypatch):
+    """Even with no room for other files, since the results are part of the delivery."""
+    monkeypatch.setattr(archive, "OTHERS_LIMIT", 0)
+    assert cli.main(["reopen", "--record", str(garden)]) == 0
+    questions = [{"id": "q1", "text": "Do the lights come on?"}]
+    phase = store.read(garden).phases[0].id
+    store.update(garden, lambda d: changes_guided.revision(d, "2.0", "New lamps"))
+    store.update(garden, lambda d: changes_guided.ask(d, "lights", "Try", questions, phase=phase, revision="2.0"))
+    store.update(garden, lambda d: changes_guided.answer(d, "lights", ["q1=no"], note="Only a flicker"))
+    finish(garden)
+    client = start(tmp_path)
+    look(client)
+    results = (garden.parent / "test-results.md").read_text()
+    before = data(client)
+    shutil.rmtree(garden.parent)
+    client.app.state.records.look_again()
+    after = data(client)
+    for name in ("asks", "noticed", "revisions"):
+        assert after[name] == before[name]
+    assert after["asks"][-1]["guided"]["questions"][0]["rows"][0]["answer"]["note"] == "Only a flicker"
+    assert [p.read_text() for p in (tmp_path / "state").rglob("test-results.md")] == [results]

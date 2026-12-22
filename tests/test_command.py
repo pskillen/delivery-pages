@@ -1,6 +1,8 @@
 """The command from the outside: what it prints, what it writes and what it refuses."""
 
 import re
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -518,7 +520,19 @@ def test_the_documented_session_works(repo, delivery, monkeypatch, page):
             delivery.ok(*words[1:])
 
 
-def test_the_documented_record_is_valid(tmp_path):
+@pytest.mark.parametrize("kind", ["yaml", "yaml guided"])
+def test_the_documented_record_is_valid(tmp_path, kind):
     text = (ROOT / "docs/record.md").read_text()
-    (tmp_path / "delivery.yaml").write_text(re.search(r"```yaml\n(delivery:.*?)```", text, re.DOTALL)[1])
+    (tmp_path / "delivery.yaml").write_text(re.search(rf"```{kind}\n(delivery:.*?)```", text, re.DOTALL)[1])
     assert store.read(tmp_path / "delivery.yaml").steps
+
+
+def test_the_documented_guided_ask_works(record, tmp_path):
+    """In a real shell, because the questions come on standard input."""
+    block = re.search(r"```sh walkthrough-guided\n(.*?)```", (ROOT / "docs/commands.md").read_text(), re.DOTALL)[1]
+    run = "import sys; from delivery_pages import cli; sys.exit(cli.main(sys.argv[1:]))"
+    stand_in = f"delivery() {{ '{sys.executable}' -c '{run}' \"$@\"; }}\n"
+    done = subprocess.run(["bash", "-ec", stand_in + block], cwd=record.parent, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    assert "Asked again in try-lights: q1.back q2\n" in done.stdout
+    assert "try-lights q1.back Do the lights come on? [Back] 2.0.0: No (not expected)" in done.stdout

@@ -12,6 +12,7 @@ from difflib import get_close_matches
 from pathlib import PurePosixPath
 from typing import Any
 
+from . import rules_guided
 from . import words as w
 
 Data = dict[str, Any]
@@ -23,6 +24,10 @@ EXTERNAL = re.compile(rf"{REPO.pattern}/{ID.pattern}")
 # Nothing that could end a Markdown link early and start another.
 URL = re.compile(r"""https?://[^\s<>()\[\]"'`\\/]+/[^\s<>()\[\]"'`\\]*""")
 HASH = re.compile(r"sha256:[0-9a-f]{64}")
+# What a device shows of itself, such as 0a1b2c3d or 2.1.0-rc.3.
+REVISION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+/-]*( [A-Za-z0-9._+/-]+)*")
+SEAL = re.compile(r"[0-9a-f]{8}")
+LARGEST_NUMBER = 1e12
 TIME = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d)?(Z|[+-]\d\d:\d\d)?")
 
 
@@ -60,6 +65,16 @@ def _one_of(choices: tuple[str, ...]) -> Check:
 def _count(value: Any) -> str | None:
     whole = isinstance(value, int) and not isinstance(value, bool) and value >= 1
     return None if whole else f"must be a whole number from 1, not {value!r}"
+
+
+def _number(value: Any) -> str | None:
+    if isinstance(value, bool) or not isinstance(value, int | float) or not abs(value) <= LARGEST_NUMBER:
+        return f"must be a number, not {value!r}"
+    return None
+
+
+def _text_or_number(value: Any) -> str | None:
+    return _text(value) if isinstance(value, str) or _number(value) else None
 
 
 def _time(value: Any) -> str | None:
@@ -159,6 +174,46 @@ FIELDS: dict[str, dict[str, Check]] = {
         "answer": _text,
         "asked": _time,
         "closed": _time,
+        "setup": _text,
+        "revision": _match(REVISION, "0a1b2c3d or 2.1.0"),
+        "again": _list_of(_text),
+        "read": _time,
+    },
+    "question": {
+        "id": _id,
+        "text": _text,
+        "type": _one_of(w.QUESTION_TYPES),
+        "rows": _list_of(_text),
+        "pick": _list_of(_text),
+        "expect": _text,
+        "suggest": _text,
+        "unit": _text,
+        "min": _number,
+        "max": _number,
+        "seal": _match(SEAL, "3f9a12c4. The command and the page work it out"),
+    },
+    "revision": {
+        "id": _match(REVISION, "0a1b2c3d or 2.1.0"),
+        "title": _text,
+        "on": _text,
+        "look": _text,
+        "added": _time,
+        "by": _one_of((w.PAGE,)),
+    },
+    "answer": {
+        "ask": _id,
+        "q": _id,
+        "row": _text,
+        "revision": _match(REVISION, "0a1b2c3d or 2.1.0"),
+        "value": _text_or_number,
+        "missed": _one_of(w.MISSED),
+        "note": _text,
+        "at": _time,
+        "by": _one_of(w.ANSWERED_BY),
+        "read": _time,
+        "replaced": _list_of(_text),
+        "taps": _list_of(_match(SEAL, "3f9a12c4. The page works it out")),
+        "clock": _time,
     },
     "doc": {
         "id": _id,
@@ -183,9 +238,20 @@ REQUIRED = {
     "ask": ("id", "step", "text", "state"),
     "doc": ("id", "step", "kind", "title", "path", "version", "state"),
     "update": ("at", "text"),
+    "question": ("id", "text"),
+    "revision": ("id",),
+    "answer": ("at", "by"),
 }
-SECTIONS = {"phases": "phase", "steps": "step", "asks": "ask", "docs": "doc", "updates": "update"}
-CHILDREN = {"delivery": SECTIONS, "step": {"runs": "run"}}
+SECTIONS = {
+    "phases": "phase",
+    "steps": "step",
+    "asks": "ask",
+    "docs": "doc",
+    "updates": "update",
+    "revisions": "revision",
+    "answers": "answer",
+}
+CHILDREN = {"delivery": SECTIONS, "step": {"runs": "run"}, "ask": {"questions": "question"}}
 
 
 def _shape(kind: str, item: Any, where: str) -> Iterator[str]:
@@ -215,7 +281,8 @@ def _where(kind: str, item: Any, number: int, parent: str) -> str:
     if kind == "run":
         return f"{parent}, run {number}"
     name = item.get("id") if isinstance(item, dict) else None
-    return f"{kind} {name if isinstance(name, str) else f'number {number}'}"
+    said = f"{kind} {name if isinstance(name, str) else f'number {number}'}"
+    return f"{parent}, {said}" if kind == "question" else said
 
 
 # --- Rules -------------------------------------------------------------------------------------------------------
@@ -437,11 +504,20 @@ def texts_are_short(data: Data) -> Iterator[str]:
         items += [(kind, i, _where(kind, i, n, "")) for n, i in enumerate(_items(data, section), 1)]
     for step in _items(data, "steps"):
         items += [("run", r, f"step {step['id']}, run {n}") for n, r in enumerate(step.get("runs", []), 1)]
+    for ask in _items(data, "asks"):
+        items += [("question", q, f"ask {ask['id']}, question {q['id']}") for q in ask.get("questions", [])]
+        for q in ask.get("questions", []):
+            each = [{"row": row} for row in q.get("rows", [])] + [{"pick": choice} for choice in q.get("pick", [])]
+            items += [("question", one, f"ask {ask['id']}, question {q['id']}") for one in each]
+    for answer in _items(data, "answers"):
+        where = f"the answer to {answer.get('ask', '?')} {answer.get('q', '')}"
+        items += [("answer", {"replaced": was}, where) for was in answer.get("replaced", [])]
     for (kind, field), limit in w.LIMITS.items():
         for item_kind, item, where in items:
-            if item_kind == kind and len(item.get(field, "")) > limit:
+            text = item.get(field, "")
+            if item_kind == kind and isinstance(text, str) and len(text) > limit:
                 yield (
-                    f"{where}: `{field}` is {len(item[field])} characters and the limit is {limit}. "
+                    f"{where}: `{field}` is {len(text)} characters and the limit is {limit}. "
                     f"Shorten it, and put the detail in a note"
                 )
 
@@ -522,7 +598,19 @@ RULES: tuple[Callable[[Data], Iterator[str]], ...] = (
     answers_match_asks,
     approval_matches_version,
     finished_means_settled,
+    *rules_guided.RULES,
 )
+
+
+def answer_problem(answer: Any) -> str | None:
+    """What is wrong with one answer by itself, whatever it answers."""
+    if wrong := next(_shape("answer", answer, "answer"), None):
+        return wrong.removeprefix("answer: ")
+    for (kind, field), limit in w.LIMITS.items():
+        name = "revision" if (kind, field) == ("revision", "id") else field if kind == "answer" else None
+        if name and isinstance(text := answer.get(name), str) and len(text) > limit:
+            return f"`{name}` is {len(text)} characters and the limit is {limit}"
+    return None
 
 
 def problems(data: Any) -> list[str]:

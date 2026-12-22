@@ -318,11 +318,16 @@ function needsYou(asks) {
         "button",
         { type: "button", class: "ask", "data-key": `ask ${a.id}`, onclick: () => showStep(a.step) },
         h("span", { class: "n" }, n + 1),
-        h("span", {}, h("b", {}, a.text), a.recommend && h("span", { class: "mut rec" }, `Recommended: ${a.recommend}`)),
+        h("span", {}, h("b", {}, a.text), askMore(a) && h("span", { class: "mut rec" }, askMore(a))),
         h("i", { "aria-hidden": "true" }, "›"),
       ),
     ),
   );
+}
+
+function askMore({ recommend, guided }) {
+  if (guided) return `${plural(guided.questions.length, "question")}${guided.revision ? ` on ${guided.revision}` : ""}, ${guided.answered} of ${guided.asked} answered`;
+  return recommend && `Recommended: ${recommend}`;
 }
 
 function updates(d) {

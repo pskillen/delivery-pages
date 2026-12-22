@@ -124,6 +124,11 @@ class Records:
             e for e in entries if not (e.archived and e.delivery and (e.delivery.repo, e.delivery.delivery) in there)
         ]
 
+    def look_again(self) -> None:
+        """Whoever asks next gets what is on the disk by then."""
+        with self._lock:
+            self._looked = float("-inf")
+
     def latest(self) -> list[Entry]:
         """Every record, the one changed last first."""
         return sorted(self.all(), key=lambda e: (e.updated, str(e.path)), reverse=True)

@@ -64,6 +64,56 @@ class Step(_Item):
 
 
 @dataclass(frozen=True)
+class Revision(_Item):
+    """Something with a name that can be tested, such as a release or a preview of a website."""
+
+    id: str
+    title: str | None = None
+    on: str | None = None
+    look: str | None = None
+    added: str | None = None
+    by: str | None = None  # `page` if it was named there, by someone who had it and nobody had told the record.
+
+
+@dataclass(frozen=True)
+class Question(_Item):
+    id: str
+    text: str
+    type: str | None = None
+    rows: tuple[str, ...] = ()
+    pick: tuple[str, ...] = ()
+    expect: str | None = None
+    suggest: str | None = None
+    unit: str | None = None
+    min: float | None = None
+    max: float | None = None
+    seal: str | None = None
+
+    @property
+    def kind(self) -> str:
+        return self.type or (w.PICK if self.pick else w.YES_OR_NO)
+
+
+@dataclass(frozen=True)
+class Answer(_Item):
+    """To one row of a question, on one revision. Without a question it is something noticed that nobody asked."""
+
+    at: str
+    by: str
+    ask: str | None = None
+    q: str | None = None
+    row: str | None = None
+    revision: str | None = None
+    value: str | float | None = None
+    missed: str | None = None
+    note: str | None = None
+    read: str | None = None
+    replaced: tuple[str, ...] = ()  # What the owner answered on the page, if chat came over it before anyone read it.
+    taps: tuple[str, ...] = ()  # A sum of each time that the page sent an answer here, to know one sent again.
+    clock: str | None = None  # For an OK: when it was given by the page's own clock, if that isn't `at`.
+
+
+@dataclass(frozen=True)
 class Ask(_Item):
     id: str
     step: str
@@ -75,6 +125,16 @@ class Ask(_Item):
     answer: str | None = None
     asked: str | None = None
     closed: str | None = None
+    # Only guided asks have these.
+    questions: tuple[Question, ...] = ()
+    setup: str | None = None
+    revision: str | None = None
+    again: tuple[str, ...] = ()  # The rows being asked on this revision. Empty means all of them.
+    read: str | None = None
+
+    @classmethod
+    def load(cls, data: dict[str, Any]) -> Self:
+        return cls.of(data, questions=[Question.of(q) for q in data.get("questions", [])])
 
 
 @dataclass(frozen=True)
@@ -121,6 +181,8 @@ class Delivery(_Item):
     asks: tuple[Ask, ...] = ()
     docs: tuple[Doc, ...] = ()
     updates: tuple[Update, ...] = ()
+    revisions: tuple[Revision, ...] = ()
+    answers: tuple[Answer, ...] = ()
     updated: str | None = None
     finished: str | None = None
 
@@ -131,9 +193,11 @@ class Delivery(_Item):
             data,
             phases=[Phase.of(p) for p in data.get("phases", [])],
             steps=[_step(s) for s in data.get("steps", [])],
-            asks=[Ask.of(a) for a in data.get("asks", [])],
+            asks=[Ask.load(a) for a in data.get("asks", [])],
             docs=[Doc.of(d, reader=d.get("for")) for d in data.get("docs", [])],
             updates=[Update.of(u) for u in data.get("updates", [])],
+            revisions=[Revision.of(r) for r in data.get("revisions", [])],
+            answers=[Answer.of(a) for a in data.get("answers", [])],
         )
 
     def step(self, name: str) -> Step:
