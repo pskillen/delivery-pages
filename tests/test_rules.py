@@ -230,6 +230,14 @@ def test_other_problems(garden, path, value, says):
     assert any(says in p for p in problems(garden)), problems(garden)
 
 
+@pytest.mark.parametrize("status", w.STATUSES)
+def test_a_finished_delivery_has_only_settled_steps(garden, status):
+    garden |= {"finished": "2030-05-01T10:00Z", "steps": garden["steps"][:1], "asks": [], "docs": []}
+    step(garden, "survey")["status"] = status
+    unfinished = any("can't have unfinished steps" in p for p in problems(garden))
+    assert unfinished == (status not in ("done", "parked", "dropped"))
+
+
 def test_a_passed_step_has_no_failure(garden):
     step(garden, "layout")["failure"] = "Shade"
     assert problems(garden) == []
