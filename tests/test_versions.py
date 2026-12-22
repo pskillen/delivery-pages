@@ -3,6 +3,7 @@
 import os
 import re
 import subprocess
+import time
 from html import unescape
 from urllib.parse import unquote
 
@@ -238,6 +239,38 @@ def test_the_pictures_that_are_shown_are_those_that_are_kept(text):
 )
 def test_where_a_link_leads(address, leads_to):
     assert files.target(address, "plans") == leads_to
+
+
+@pytest.mark.parametrize(
+    ("before", "again", "after"),
+    [
+        ("", "[\n", ""),  # Definitions that never end.
+        ("", "[a\n", "]"),
+        ("[a]:", " ", "\n\n"),
+        ("", "<img ", ""),
+        ("", "<IMG a='<img \"", ""),
+        ("", "<script a", ""),
+        ("a", "`", "b" * 50_000),
+        ("", "![", ""),
+        ("", "![[a]", ""),
+        ("", "url('", ""),
+        ("", "src= ", ""),
+        ("", "> ", ""),
+        ("", "```\n~~~\n", ""),
+    ],
+)
+@pytest.mark.parametrize("name", ["a.md", "a.html"])
+def test_an_awkward_text_takes_no_time(before, again, after, name):
+    """Of 100 KB. This is read by the page's server, where one slow text would stop everything."""
+    text = before + again * ((100_000 - len(after)) // len(again)) + after
+    start = time.process_time()
+    files.uses(text, name)
+    assert time.process_time() - start < 1
+
+
+def test_parts_beside_brackets_and_code_that_never_end():
+    text = "[open\n[a]:  \n  one.png\n[b\nc]: <two.png>\n\n<img <img src=three.png> \\``a ![](no.png)` ![](four.png)"
+    assert files.uses(text, "a.md") == ["four.png", "one.png", "three.png", "two.png"]
 
 
 # --- What may be read ----------------------------------------------------------------------------------------------

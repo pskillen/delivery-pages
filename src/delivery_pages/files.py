@@ -187,8 +187,10 @@ def target(address: str, folder: str) -> tuple[str, str] | None:
     return None if path == ".." or path.startswith(("../", "/")) else (path, hash + part)
 
 
+# These run over whole documents, on the thread that answers, so an awkward text must not take them much longer.
+# Whatever may start in many places stops at the next place where it could start.
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,}).*?(^ {0,3}\1[`~]*[ \t]*$|\Z)", re.MULTILINE | re.DOTALL)
-CODE_SPAN = re.compile(r"(`+)(?!`)[^\n]*?(?<!`)\1(?!`)")
+CODE_SPAN = re.compile(r"(?:(?<!`)|(?<=\\`))(`+)(?!`)[^\n]{0,2000}?(?<!`)\1(?!`)")
 QUOTED = re.compile(r"^(?: {0,3}>)+ ?", re.MULTILINE)
 ESCAPED = re.compile(r"""\\([!-/:-@\[-`{-~])""")
 MARKDOWN_PICTURE = re.compile(
@@ -196,9 +198,12 @@ MARKDOWN_PICTURE = re.compile(
     r"\(\s*(?:<((?:\\.|[^\\<>\n])*)>|((?:\\.|[^\\\s()])+(?:\((?:\\.|[^\\\s()])*\)(?:\\.|[^\\\s()])*)*))",
     re.DOTALL,
 )
-DEFINITION = re.compile(r"^ {0,3}\[(?:\\.|[^\\\]])+\]:[ \t]*\n?[ \t]*(?:<((?:\\.|[^\\<>\n])*)>|(\S+))", re.MULTILINE)
+DEFINITION = re.compile(
+    r"^ {0,3}\[(?:\\.|[^\\\[\]])+\]:[ \t]*+\n?+[ \t]*+(?:<((?:\\.|[^\\<>\n])*)>|(\S+))", re.MULTILINE
+)
 ATTRIBUTE = re.compile(r"""\b(?:src|href|poster)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>]+))""", re.IGNORECASE)
-TAG = re.compile(r"""<(?:img|script|link|source|audio|video|image)\b(?:"[^"]*"|'[^']*'|[^'">])*>""", re.IGNORECASE)
+PARTED = r"<(?:img|script|link|source|audio|video|image)\b"  # The tags that name other files.
+TAG = re.compile(rf"""{PARTED}(?:"[^"]*"|'[^']*'|(?!{PARTED})[^'">])*>""", re.IGNORECASE)
 CSS_URL = re.compile(r"""url\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"'()]+))\s*\)""")
 
 

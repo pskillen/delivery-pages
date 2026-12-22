@@ -123,11 +123,11 @@ def _publish(args: argparse.Namespace) -> str:
         parts = versions.parts(folder, path, content)
     except OSError as error:
         raise Refused(f"can't read {error.filename or file}: {error.strerror}") from error
-    heading = re.search(rb"^# +(.+?)[ #]*$", content, re.MULTILINE) if file.suffix == ".md" else None
+    heading = re.search(rb"^# +(.+)", content, re.MULTILINE) if file.suffix == ".md" else None
     given = _given(args) | {
         "path": path,
         "content_hash": f"sha256:{hashlib.sha256(content).hexdigest()}",
-        "default_title": heading[1].decode("utf-8", "replace").strip() if heading else None,
+        "default_title": heading[1].rstrip(b" #").decode("utf-8", "replace").strip() if heading else None,
     }
 
     stood_at = 0
