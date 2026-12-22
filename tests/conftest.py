@@ -109,3 +109,26 @@ def record(repo, delivery, monkeypatch):
     delivery.ok("phase", "add", "beds", "Raised beds", "--led-by", "builder")
     delivery.ok("step", "add", "layout", "Bed layout", "--phase", "beds", "--kind", "build")
     return folder / "delivery.yaml"
+
+
+@pytest.fixture(scope="session")
+def chromium():
+    sync_api = pytest.importorskip("playwright.sync_api", reason="needs `uv sync --group browser`")
+    with sync_api.sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        yield browser
+        browser.close()
+
+
+@pytest.fixture
+def tab(chromium):
+    """A browser tab that fails the test if anything goes wrong in its console."""
+    context = chromium.new_context(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
+    page = context.new_page()
+    page.set_default_timeout(10_000)
+    page.said = []
+    page.on("console", lambda m: page.said.append(m.text) if m.type in ("error", "warning") else None)
+    page.on("pageerror", lambda e: page.said.append(str(e)))
+    yield page
+    context.close()
+    assert page.said == []

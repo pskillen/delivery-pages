@@ -71,17 +71,18 @@ function guidedAsk(delivery, a) {
     h("p", {}, h("b", {}, a.text), a.why && [h("br"), a.why]),
     guided.setup && h("p", {}, guided.setup),
     h("p", { class: "mut" }, about.filter(Boolean).join(" · ")),
-    h("ul", { class: "questions" }, guided.questions.map((q) => h("li", {}, q.text, q.rows.map((row) => answerLine(row))))),
+    h("ul", { class: "questions" }, guided.questions.map((q) => h("li", {}, q.text, q.rows.map((row) => answerLine(q, row))))),
     noticed.map((n) => h("p", {}, "Also noticed: ", n.note)),
   );
 }
 
 const STANDING = { ok: "this is an OK", "not-expected": "not what was expected", "ok-lapsed": "no longer an OK" };
 
-function answerLine({ name, asked, answer, others, fine_before, fine_on }) {
+function answerLine({ kind }, { name, asked, answer, others, fine_before, fine_on }) {
   const label = name && `${name}: `;
   if (!answer) {
     const [last] = [...others].sort((a, b) => b.at.localeCompare(a.at));
+    if (kind === "ok" && !asked) return h("div", { class: "mut" }, "not asked again. An OK never carries over to another revision");
     const before = fine_before ? `fine on ${fine_on ?? "an earlier try"}` : last ? `not asked again. Before: ${last.said}` : "not asked again";
     return h("div", { class: "mut" }, label, asked ? "no answer yet" : before);
   }

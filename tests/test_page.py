@@ -14,35 +14,13 @@ from delivery_pages import changes, cli, store
 from delivery_pages.page import records
 
 pytestmark = pytest.mark.browser
-sync_api = pytest.importorskip("playwright.sync_api", reason="needs `uv sync --group browser`")
+pytest.importorskip("playwright.sync_api", reason="needs `uv sync --group browser`")
 
 WIDTHS = (360, 390, 768, 1280)
 MEASURE = (Path(__file__).parent / "browser.js").read_text()
 LAYOUT_RULES = (Path(__file__).parent / "layout.js").read_text()
 CONTRAST = (Path(__file__).parent / "contrast.js").read_text()
 RANDOM = int(os.environ.get("RANDOM_RECORDS", "24"))
-
-
-@pytest.fixture(scope="session")
-def chromium():
-    with sync_api.sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
-        yield browser
-        browser.close()
-
-
-@pytest.fixture
-def tab(chromium):
-    """A browser tab that fails the test if anything goes wrong in its console."""
-    context = chromium.new_context(viewport={"width": 390, "height": 844}, reduced_motion="reduce")
-    page = context.new_page()
-    page.set_default_timeout(10_000)
-    page.said = []
-    page.on("console", lambda m: page.said.append(m.text) if m.type in ("error", "warning") else None)
-    page.on("pageerror", lambda e: page.said.append(str(e)))
-    yield page
-    context.close()
-    assert page.said == []
 
 
 @pytest.fixture(scope="module")
@@ -851,3 +829,16 @@ def test_a_row_says_which_revision_it_was_fine_on(tab, tmp_path):
         text = tab.locator("dialog[open]").inner_text()
     assert "Front: fine on 2.1" in text
     assert "How many lamps are lit?\nnot asked again. Before: 0" in text
+
+
+def test_an_old_ok_never_reads_like_one_that_holds(tab, tmp_path):
+    record = put(tmp_path, invented.tested())
+    record.write_text(record.read_text().replace("2030-04", "2025-04"))
+    assert cli.main(["answer", "lights", "q6=yes", "--ok-in-chat", "--record", str(record)]) == 0
+    assert cli.main(["revision", "3.0", "Mended", "--retest", "lights", "--record", str(record)]) == 0
+    with running(settings(tmp_path)) as port:
+        tab.goto(f"http://127.0.0.1:{port}/allotment/guided-tests/")
+        tab.locator(".needs-c").get_by_role("button").first.click()
+        text = tab.locator("dialog[open]").inner_text()
+    assert "Merge PR 12 into main and deploy it to the test site?\nnot asked again. An OK never carries over" in text
+    assert "go ahead" not in text
