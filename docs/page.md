@@ -149,4 +149,7 @@ page shows the copy at the same address.
 - **Space.** All copies together may take 2,000 MB (`archive-limit`). When that is full, the page keeps what it has, copies
   nothing more, and says so on the deliveries it couldn't copy. It never deletes a copy to make room. To do that yourself,
   delete its folder, `archive/<repo>/<slug>`.
+- **A first copy that was cut off**, by a full disk or a restart, is finished later. If it holds anything that the folder no
+  longer has, it may be of an earlier delivery, so it moves to `<slug>.earlier` in the archive, which the page doesn't show.
+- **A copy that can't be read** is left as it is, and the page says that its delivery can't be copied.
 - **Only finished deliveries** are copied. An unfinished one goes from the page with its folder.

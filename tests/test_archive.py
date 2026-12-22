@@ -3,6 +3,7 @@
 import json
 import os
 import shutil
+import sys
 import time
 from pathlib import Path
 
@@ -54,6 +55,15 @@ def write(record, path, content="x"):
 
 def publish(record, path):
     assert cli.main(["doc", "publish", path, "--record", str(record)]) in (0, None)
+
+
+@pytest.fixture(params=["plain", "linked"])
+def state(request, tmp_path):
+    """Where the copies go. Many people have it on another disk, behind a link."""
+    if request.param == "linked":
+        (tmp_path / "disk").mkdir()
+        (tmp_path / "state").symlink_to(tmp_path / "disk")
+    return tmp_path / "state"
 
 
 def finish(record, at="2030-05-01T12:00:00+00:00"):
@@ -475,7 +485,7 @@ def test_a_delivery_that_is_opened_again_keeps_one_copy(garden, tmp_path):
         assert is_kept(client)
 
 
-def test_a_copy_with_versions_that_the_folder_has_lost_stays(garden, tmp_path):
+def test_a_copy_with_versions_that_the_folder_has_lost_stays(garden, tmp_path, state):
     client = start(tmp_path)
     look(client)
     store.update(garden, changes.reopen)
@@ -485,6 +495,167 @@ def test_a_copy_with_versions_that_the_folder_has_lost_stays(garden, tmp_path):
     assert is_kept(client)
     assert client.get(f"{GARDEN}/docs/plan/v2").status_code == 404
     assert client.get(f"{GARDEN}.2030-05-01/docs/plan/v2").status_code == 200
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read everything")
+@pytest.mark.parametrize("path", [".versions", ".versions/plan", ".versions/plan/2", ".versions/plan/2/about.json"])
+def test_a_copy_that_cannot_be_read_is_never_taken_for_an_empty_one(garden, tmp_path, path):
+    client = start(tmp_path)
+    look(client)
+    store.update(garden, changes.reopen)
+    shutil.rmtree(garden.parent / ".versions/plan/2")
+    finish(garden, "2030-06-01T12:00:00+00:00")
+    unreadable = tmp_path / "state/archive/allotment/herb-garden" / path
+    mode = unreadable.stat().st_mode
+    unreadable.chmod(0)
+    try:
+        for server_now in (client, start(tmp_path)):
+            look(server_now)
+            assert "Permission denied" in data(server_now)["kept"]["trouble"]
+    finally:
+        unreadable.chmod(mode)
+    look(client)
+    assert is_kept(client)
+    assert client.get(f"{GARDEN}.2030-05-01/docs/plan/v2").status_code == 200
+
+
+def test_an_archive_that_turns_into_a_link(garden, tmp_path):
+    client = start(tmp_path)
+    look(client)
+    store.update(garden, changes.reopen)
+    shutil.rmtree(garden.parent / ".versions/plan/2")
+    finish(garden, "2030-06-01T12:00:00+00:00")
+    (tmp_path / "state").rename(tmp_path / "disk")
+    (tmp_path / "state").symlink_to(tmp_path / "disk")
+    look(client)
+    assert data(client)["kept"]["trouble"]
+    look(client := start(tmp_path))
+    assert is_kept(client)
+    assert client.get(f"{GARDEN}.2030-05-01/docs/plan/v2").status_code == 200
+
+
+def cut_off(tmp_path, monkeypatch, client):
+    """The disk is full when the first copy is about to get its record."""
+
+    def full(path, content):
+        raise OSError(28, "No space left on device")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(archive, "_write", full)
+        look(client)
+    assert "No space left" in data(client)["kept"]["trouble"]
+
+
+@pytest.mark.parametrize("restarted", [False, True])
+def test_another_delivery_takes_over_nothing_from_a_copy_that_was_cut_off(garden, tmp_path, monkeypatch, restarted):
+    client = start(tmp_path)
+    cut_off(tmp_path, monkeypatch, client)
+    new = another(tmp_path, monkeypatch, garden, "02")
+    finish(new, "2030-05-02T12:00:00+00:00")
+    if restarted:
+        client = start(tmp_path)
+    look(client)
+    assert is_kept(client)
+    shutil.rmtree(new.parent)
+    assert "Another plan" in client.get(f"{GARDEN}/docs/plan").text
+    assert client.get(f"{GARDEN}/files/reports/soil.md").status_code == 404
+    assert (tmp_path / "state/archive/allotment/herb-garden.earlier/reports/soil.md").exists()
+
+
+def test_a_copy_that_was_cut_off_is_finished(garden, tmp_path, monkeypatch):
+    for _ in range(3):
+        client = start(tmp_path)
+        cut_off(tmp_path, monkeypatch, client)
+    (tmp_path / "state/archive/allotment/herb-garden/docs/.new-half").write_text("ha")
+    look(client := start(tmp_path))
+    assert is_kept(client)
+    assert [p.name for p in (tmp_path / "state/archive/allotment").iterdir()] == ["herb-garden"]
+
+
+CHANGES = {"os.rename"}
+if os.environ.get("EVERY_MOMENT"):  # This takes minutes.
+    CHANGES |= {"open", "os.mkdir", "os.link", "os.remove", "os.rmdir", "os.chmod", "os.utime", "shutil.rmtree"}
+
+
+def killed(tmp_path, number):
+    """A server that is killed just before its change number `number` to the archive. False if it made fewer."""
+    child = os.fork()
+    if not child:
+        left = number
+
+        def before(event, args):
+            nonlocal left
+            if event in CHANGES and "archive" in str(args[0]) and (event != "open" or args[2] & os.O_ACCMODE):
+                left -= 1
+                if left < 0:
+                    os._exit(9)
+
+        try:
+            app = start(tmp_path)
+            sys.addaudithook(before)
+            look(app)
+        finally:
+            os._exit(0)
+    return os.waitstatus_to_exitcode(os.waitpid(child, 0)[1]) == 9
+
+
+def readable(client):
+    """Those of every version of the plan, wherever they are kept, and a file nobody published."""
+    found = set()
+    for d in client.get("/data.json").json()["deliveries"]:
+        found.add(client.get(f"/allotment/{d['delivery']}/files/reports/soil.md").status_code)
+        for version in range(1, 5):
+            answer = client.get(f"/allotment/{d['delivery']}/docs/plan/v{version}/shots/bed.png")
+            found |= {answer.text} if answer.status_code == 200 else set()
+    return found - {404}
+
+
+@pytest.mark.parametrize("what", ["first", "again", "again with less", "reused", "reused and finished"])
+def test_a_server_that_is_killed_at_any_moment_loses_nothing(garden, tmp_path, monkeypatch, state, what):
+    if what != "first":
+        look(start(tmp_path))
+    before = readable(start(tmp_path))
+    if what.startswith("again"):
+        store.update(garden, changes.reopen)
+        write(garden, "shots/bed.png", "third")
+        publish(garden, "docs/plan.md")
+        if what == "again with less":
+            shutil.rmtree(garden.parent / ".versions/plan/2")
+        finish(garden, "2030-06-01T12:00:00+00:00")
+    if what.startswith("reused"):
+        new = another(tmp_path, monkeypatch, garden, "02")
+        if what != "reused":
+            finish(new, "2030-06-01T12:00:00+00:00")
+    live, aside = garden.parent, tmp_path / "aside"
+    whole = shutil.copytree(state / "archive", tmp_path / "whole") if what != "first" else None
+    number = 0
+    while killed(tmp_path, number):
+        number += 1
+        live.rename(aside)
+        client = start(tmp_path)
+        assert what == "first" or readable(client) >= before, number
+        aside.rename(live)
+        look(client := start(tmp_path))
+        assert readable(client) >= before, number
+        assert what == "reused" or is_kept(client), number
+        shutil.rmtree(state / "archive")
+        if whole:
+            shutil.copytree(whole, state / "archive")
+    assert number > (0 if what == "reused" else 5)
+
+
+def test_what_was_on_its_way_out_goes_only_if_nothing_is_lost(garden, tmp_path):
+    look(start(tmp_path))
+    place = tmp_path / "state/archive"
+    out = shutil.copytree(place / "allotment", place / ".old-1/allotment").parent
+    os.utime(out, (1, 1))
+    shutil.rmtree(place / "allotment/herb-garden/.versions/plan/2")
+    start(tmp_path)
+    assert out.exists()
+    shutil.rmtree(out / "allotment/herb-garden/.versions/plan/2")
+    os.utime(out, (1, 1))
+    start(tmp_path)
+    assert not out.exists()
 
 
 UPDATES = [{"at": "2030-04-01T09:30Z", "text": "Digging"}, {"at": "2030-04-02T09:30Z", "text": "Sowing"}]

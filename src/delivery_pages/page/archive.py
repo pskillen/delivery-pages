@@ -31,7 +31,8 @@ LOOK_EVERY_SECONDS = 20.0
 TRY_AGAIN_SECONDS = 600.0  # When there was no room for all of a delivery and it hasn't changed since.
 OTHERS_LIMIT = 100_000_000  # Bytes of files nobody published, for one delivery. The smallest go first.
 KINDS = (*files.SHOWN, *files.PARTS)
-PASSING = (".new-", ".old-")  # How the names of folders start that are on their way in or out.
+OUT = ".old-"
+PASSING = (".new-", OUT)  # How the names of folders start that are on their way in or out.
 PASSED_SECONDS = 3600.0
 GONE = (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.EINVAL)  # Nothing there, or a link or a pipe by now.
 ABOUT = ".kept.json"  # A hidden name, so that it is never shown.
@@ -50,16 +51,32 @@ class Kept:
 
 class Archive:
     def __init__(self, folder: Path, limit: int):
-        self.folder = folder
+        self.folder = Path(os.path.realpath(folder))  # `files.opened` goes through no links.
         self.limit = limit
         self._known: dict[tuple[str, str], object] = {}  # The records that are of the same delivery as the copy there.
         self._tried: dict[Path, tuple[str, float]] = {}  # What didn't work out for a folder that looked like this.
         self._looks: dict[Path, tuple[float, str]] = {}
         self._trouble: dict[tuple[str, str], str] = {}
-        for passing in (p for start in PASSING for p in folder.glob(f"{start}*")):  # From a server that was killed.
-            with suppress(OSError):
-                if time.time() - passing.stat().st_mtime > PASSED_SECONDS:
+        # From a server that was killed.
+        for passing in (p for start in PASSING for p in self.folder.glob(f"{start}*")):
+            try:
+                old = time.time() - passing.stat().st_mtime > PASSED_SECONDS
+                if self._is_spare(passing) and old:
                     shutil.rmtree(passing)
+            except OSError as error:
+                log.warning("can't clear %s: %s", passing, error)
+
+    def _is_spare(self, passing: Path) -> bool:
+        """Puts a copy back that was on its way out and never got its successor. Whether nothing is lost without it."""
+        repos = _real_folders(passing) if passing.name.startswith(OUT) else []
+        for copy in (copy for repo in repos for copy in _real_folders(repo)):
+            goal = self.folder / copy.relative_to(passing)
+            if not goal.exists():
+                goal.parent.mkdir(exist_ok=True)
+                copy.rename(goal)
+            elif not _versions(copy) <= _versions(goal):
+                return False
+        return True
 
     def records(self) -> Iterator[Path]:
         for repo in _folders(self.folder):
@@ -114,9 +131,9 @@ class Archive:
         """Sets the copy at the address of `entry` aside if it is of another delivery, one that had the same name."""
         d = entry.delivery
         goal = self.folder / d.repo / d.delivery
-        if self._known.get((d.repo, d.delivery)) == entry.signature or not (goal / RECORD_NAME).exists():
+        if self._known.get((d.repo, d.delivery)) == entry.signature:
             return
-        if not _is_same(goal, entry):
+        if goal.exists() and not _is_same(goal, entry):
             self._set_aside(goal)
         self._known[d.repo, d.delivery] = entry.signature
 
@@ -129,7 +146,7 @@ class Archive:
             number += 1
             aside = f"{name}.{number}"
         goal.rename(goal.parent / aside)
-        log.info("another delivery is called %s now, so the copy of the earlier one is at %s", goal.name, aside)
+        log.info("the copy at %s may be of another delivery than the one there now, so it is at %s", goal.name, aside)
 
     def _keep_what_changed(self, entry: Entry) -> None:
         look = _look(entry)
@@ -149,6 +166,7 @@ class Archive:
         # The same finish is added to, so a folder that is being cleared away takes nothing with it. Another finish
         # starts afresh, beside the old copy until it is whole.
         fresh = about.at is not None and about.finished != d.finished
+        before = _versions(goal) if fresh else set()  # First, because if this fails there is no use in copying.
         self.folder.mkdir(parents=True, exist_ok=True)
         into = Path(tempfile.mkdtemp(prefix=".new-", dir=self.folder)) if fresh else goal
         try:
@@ -175,20 +193,22 @@ class Archive:
             kept = Kept(now, d.finished, left_out, trouble, look)
             _write(into / ABOUT, json.dumps(asdict(kept)).encode())
             if fresh:
-                self._replace(goal, into)
+                self._replace(goal, into, before)
         finally:
             if fresh:
                 shutil.rmtree(into, ignore_errors=True)
 
-    def _replace(self, goal: Path, new: Path) -> None:
+    def _replace(self, goal: Path, new: Path, before: set[tuple]) -> None:
         """Puts a new copy of a delivery in the place of the old, unless something published is only in the old."""
         old = None
-        if _versions(goal) <= _versions(new):
-            old = Path(tempfile.mkdtemp(prefix=".old-", dir=self.folder))
-            goal.rename(old / "copy")
+        new.chmod(0o755)
+        if before <= _versions(new):
+            old = Path(tempfile.mkdtemp(prefix=OUT, dir=self.folder))
+            place = old / goal.relative_to(self.folder)  # It says where to put it back.
+            place.parent.mkdir()
+            goal.rename(place)
         else:
             self._set_aside(goal)
-        new.chmod(0o755)
         new.rename(goal)
         if old:
             shutil.rmtree(old, ignore_errors=True)
@@ -218,6 +238,8 @@ def _is_same(copy: Path, entry: Entry) -> bool:
     A record has no number of its own, so this goes by what is dated in it. In doubt they are two, because then nothing
     is lost.
     """
+    if not (copy / RECORD_NAME).exists():
+        return _is_begun(copy, entry.path.parent)
     try:
         old = store.read(copy / RECORD_NAME)
     except store.Refused:
@@ -241,13 +263,45 @@ def _is_same(copy: Path, entry: Entry) -> bool:
     return (old.title, [s.id for s in old.steps]) == (new.title, [s.id for s in new.steps])
 
 
+def _is_begun(copy: Path, source: Path) -> bool:
+    """Whether a copy that was cut off before it got its record holds nothing but files that `source` has too."""
+    for folder, _, names in os.walk(copy, onerror=files.fail):
+        for name in names:
+            if name.startswith(PASSING):  # What was being written just then. It is never shown.
+                continue
+            one = Path(folder, name)
+            try:
+                before, now = one.stat(), (source / one.relative_to(copy)).stat()
+            except FileNotFoundError:
+                return False
+            if (before.st_size, before.st_mtime_ns) != (now.st_size, now.st_mtime_ns):
+                return False
+    return True
+
+
 def _versions(folder: Path) -> set[tuple]:
-    """The number of each kept version of a document, and what it says about itself, such as when it was published."""
+    """The number of each kept version of a document, and what it says about itself, such as when it was published.
+
+    It fails if it can't read one, because without that one it would seem that there is nothing to lose.
+    """
     found = set()
-    for about in folder.glob(f"{files.VERSIONS}/*/*/about.json"):
-        with suppress(OSError), files.opened(about) as file:
-            found.add((about.parent.name, file.read(10_000)))
+    if (folder / files.VERSIONS).is_symlink():  # Links are left alone, because the command makes none.
+        return found
+    for document in _real_folders(folder / files.VERSIONS):
+        for about in (version / "about.json" for version in _real_folders(document)):
+            if not about.is_symlink():
+                with suppress(FileNotFoundError), files.opened(about) as file:
+                    found.add((about.parent.name, file.read(10_000)))
     return found
+
+
+def _real_folders(folder: Path) -> list[Path]:
+    """The folders in `folder`, without links. None if it isn't there, but it fails if `folder` can't be read."""
+    try:
+        with os.scandir(folder) as entries:
+            return [Path(e.path) for e in entries if e.is_dir(follow_symlinks=False)]
+    except FileNotFoundError:
+        return []
 
 
 def _is_being_cleared(source: Path, copy: Path) -> bool:
