@@ -302,6 +302,8 @@ def _end(step: Data, which: str, action: str) -> None:
     stages, name = step["stages"], step["id"]
     state = stages.get(which)
     can_end = (w.ACTIVE, w.TODO) if which == "check" else (w.ACTIVE,)
+    if which == "check" and state == w.DONE:
+        raise Refused(f"the check has already passed. To change the work, use `delivery stage {name} fix start ...`")
     if state not in can_end:
         raise Refused(
             f"{which.title()} is {state or 'not started'}. Run `delivery stage {name} {which} start ...` first"

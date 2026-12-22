@@ -1,38 +1,12 @@
 """Finds the record to use, and where a new one goes. It never chooses between two."""
 
 import subprocess
-import tomllib
 from collections.abc import Mapping
-from dataclasses import dataclass
 from pathlib import Path
 
+from .settings import Settings
 from .store import Refused
 from .words import RECORD_NAME
-
-
-@dataclass(frozen=True)
-class Settings:
-    folder: str = "tmp"  # Where new deliveries go, inside the repo.
-
-    @classmethod
-    def load(cls, env: Mapping[str, str]) -> "Settings":
-        """From the settings file, with environment variables winning."""
-        home = env.get("XDG_CONFIG_HOME") or Path.home() / ".config"
-        path = Path(env.get("DELIVERY_CONFIG") or Path(home, "delivery", "config.toml"))
-        given = {}
-        if path.is_file():
-            try:
-                given = tomllib.loads(path.read_text("utf-8"))
-            except (OSError, ValueError) as error:
-                raise Refused(f"can't read the settings in {path}: {error}") from error
-        elif env.get("DELIVERY_CONFIG"):
-            raise Refused(f"DELIVERY_CONFIG names {path}, which isn't there")
-        if unknown := given.keys() - {"folder"}:
-            raise Refused(f"{path}: there is no setting called {min(unknown)}. Use: folder")
-        folder = env.get("DELIVERY_FOLDER") or given.get("folder", cls.folder)
-        if not isinstance(folder, str) or not folder:
-            raise Refused(f"{path}: `folder` must be text, such as {cls.folder}")
-        return cls(folder)
 
 
 def find_record(given: str | None, env: Mapping[str, str], cwd: Path, settings: Settings) -> Path:

@@ -1,0 +1,133 @@
+"""Keeps the records the page shows: finds them, re-reads those that changed, and remembers the last good version."""
+
+import glob
+import logging
+import os
+import re
+import stat
+import threading
+import time
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from pathlib import Path
+
+from .. import store
+from ..model import Delivery
+from ..words import RECORD_NAME
+
+LOOK_AGAIN_SECONDS = 1.0
+LARGEST = 1_000_000  # Bytes. Reading more would keep every other record waiting.
+
+NEVER = datetime(1970, 1, 1, tzinfo=UTC)
+
+Signature = tuple[int, int, int]
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Entry:
+    path: Path
+    signature: Signature | None
+    delivery: Delivery | None  # The last good version. None if there has been none since the page started.
+    updated: datetime = NEVER  # When that version changed, by its own account or the file's.
+    problems: tuple[str, ...] = ()  # What is wrong with the file now.
+    claims: tuple[str | None, str] | None = None  # Without a good version: the repo and slug it seems to be for.
+
+
+def moment(text: str) -> datetime:
+    """A time from a record. One without a zone is this machine's local time."""
+    return datetime.fromisoformat(text).astimezone(UTC)
+
+
+def _claims(path: Path) -> tuple[str | None, str]:
+    """The address a broken record would have, as far as its text can tell. The folder's name stands in for a slug."""
+    text = ""
+    try:
+        if path.is_file():  # Not a pipe, which would never end.
+            with path.open("rb") as file:
+                text = file.read(LARGEST).decode("utf-8", "replace")
+    except OSError:
+        pass
+
+    def field(name: str) -> str | None:
+        found = re.search(rf"""^{name}:[ \t]*(['"]?)([A-Za-z0-9._-]+)\1[ \t]*(#.*)?\r?$""", text, re.MULTILINE)
+        return found[2] if found else None
+
+    return field("repo"), field("delivery") or path.parent.name
+
+
+def checked_pattern(pattern: str, base: Path) -> str:
+    """`pattern` in full. It may name record files, or the folders that hold them."""
+    if "**" in pattern:
+        raise store.Refused(f"`**` in {pattern} would search whole folder trees. Use one `*` for each folder level")
+    # Only what was typed is a pattern. The folders it starts from may have any name, brackets included.
+    first, slash, rest = pattern.partition("/")
+    if first.startswith("~"):
+        pattern = glob.escape(os.path.expanduser(first)) + slash + rest
+    path = Path(glob.escape(str(base))) / pattern
+    return str(path if path.name == RECORD_NAME else path / RECORD_NAME)
+
+
+class Records:
+    """`trial` is given each new version, and fails if that can't be shown. Such a version counts as broken."""
+
+    def __init__(self, patterns: Iterable[str], trial: Callable[[Entry], object] = lambda entry: None):
+        self.patterns = tuple(patterns)
+        self._trial = trial
+        self._lock = threading.Lock()
+        self._entries: dict[Path, Entry] = {}
+        self._looked = float("-inf")
+
+    def all(self) -> list[Entry]:
+        with self._lock:
+            if time.monotonic() - self._looked >= LOOK_AGAIN_SECONDS:
+                self._look()
+                self._looked = time.monotonic()
+            return list(self._entries.values())
+
+    def named(self, repo: str, slug: str) -> list[Entry]:
+        """Every record that claims this address, the latest first."""
+        found = [e for e in self.all() if e.delivery and (e.delivery.repo, e.delivery.delivery) == (repo, slug)]
+        return sorted(found, key=lambda e: (e.updated, str(e.path)), reverse=True)
+
+    def broken(self, repo: str, slug: str) -> Entry | None:
+        """A record that seems to be for this address and has had no good version since the page started."""
+        fits = ((repo, slug), (None, slug))
+        return next((e for e in self.all() if not e.delivery and e.claims in fits), None)
+
+    def _look(self) -> None:
+        # `glob` reads only the folders a pattern names, and passes over hidden ones.
+        # `realpath` takes links that lead round in a circle, which `Path.resolve` may not.
+        paths = {Path(os.path.realpath(found)) for pattern in self.patterns for found in glob.glob(pattern)}
+        self._entries = {path: self._read(path, self._entries.get(path)) for path in sorted(paths)}
+        for path, entry in self._entries.items():
+            if not entry.delivery and not entry.claims:
+                self._entries[path] = replace(entry, claims=_claims(path))
+
+    def _read(self, path: Path, before: Entry | None) -> Entry:
+        """Never fails: whatever is wrong with one record is told in its own entry, and the others don't notice."""
+        last = replace(before, claims=None) if before else Entry(path, None, None)
+        signature = None  # Without one, it is read again next time.
+        try:
+            found = path.stat()
+            signature = (found.st_mtime_ns, found.st_size, found.st_ino)
+            if before and before.signature == signature:
+                return before
+            if not stat.S_ISREG(found.st_mode):  # Reading a pipe would wait for ever.
+                return replace(last, signature=signature, problems=("it isn't an ordinary file",))
+            if found.st_size > LARGEST:
+                return replace(last, signature=signature, problems=("it is too large to be a record",))
+            delivery = store.read(path)
+            updated = moment(delivery.updated) if delivery.updated else datetime.fromtimestamp(found.st_mtime, UTC)
+            entry = Entry(path, signature, delivery, updated)
+            self._trial(entry)
+            return entry
+        except store.Broken as broken:
+            return replace(last, signature=signature, problems=tuple(broken.problems))
+        except (store.Refused, OSError) as error:  # Perhaps only just now.
+            return replace(last, signature=None, problems=(str(error),))
+        except Exception as error:
+            log.warning("can't show %s", path, exc_info=True)
+            return replace(last, signature=signature, problems=(f"the page can't show it ({error!r})",))

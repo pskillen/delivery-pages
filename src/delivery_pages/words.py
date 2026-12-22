@@ -63,3 +63,8 @@ LIMITS = {
     ("doc", "title"): 60,
     ("update", "text"): 140,
 }
+
+
+def spoken(kind: str) -> str:
+    """A document's kind as people write it: `test-plan` is "test plan", but `mock-up` keeps its hyphen."""
+    return kind if kind == "mock-up" else kind.replace("-", " ")

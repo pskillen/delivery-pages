@@ -8,7 +8,7 @@ import re
 
 import pytest
 
-from delivery_pages import changes, store
+from delivery_pages import changes, store, yamltext
 from delivery_pages.store import Refused, read, update
 
 
@@ -244,3 +244,21 @@ def test_any_text_reads_back(tmp_path, text):
     update(path, lambda d: changes.log(d, text))
     update(path, lambda d: changes.step_edit(d, "s0", title=text))
     assert (read(path).updates[-1].text, read(path).steps[0].title) == (text, text)
+
+
+@pytest.mark.parametrize("text", ["2030-01-01 12:00:00", "2030-1-1 9:00:00 Z", "2030-01-01T12:00:00Z", "2030-01-01"])
+def test_text_like_a_date_is_quoted(text):
+    """This program takes it as text either way, but other readers would make it a date."""
+    assert yamltext.dump({"title": text}) == f"title: '{text}'\n"
+
+
+@pytest.mark.parametrize("text", ["2030-01-01T12:00Z", "3 beds dug", "Beds"])
+def test_ordinary_text_is_bare(text):
+    assert yamltext.dump({"title": text}) == f"title: {text}\n"
+
+
+def test_a_wrong_edit_is_caught(monkeypatch):
+    """Whatever goes wrong inside, a text that doesn't hold the new data is never handed over."""
+    monkeypatch.setattr(yamltext, "_inline", lambda value: "Something else")
+    with pytest.raises(yamltext.CannotEdit, match="would not read back the same"):
+        yamltext.edit("title: Old\n", {"title": "New"})

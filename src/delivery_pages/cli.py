@@ -1,6 +1,7 @@
 """The `delivery` command: turns arguments into one change, one line of output and an exit code."""
 
 import argparse
+import dataclasses
 import hashlib
 import os
 import re
@@ -13,6 +14,7 @@ from pathlib import Path, PurePosixPath
 from . import changes, find, show, store
 from . import words as w
 from .rules import ID
+from .settings import Settings
 from .store import Change, Refused
 
 GUIDE = """\
@@ -46,6 +48,16 @@ If a new agent takes over an active stage, start the stage again with its --sess
 """
 
 
+SERVE_HELP = """\
+Show every delivery on a read-only web page that keeps itself up to date.
+
+Without --records, or `records` in the settings, it shows the deliveries of the repo you are in. A pattern names record
+files or their folders, such as "~/code/*/tmp/*". Quote it, so that the shell leaves it alone.
+
+There is no login. Anyone who can reach the address can read every delivery and its documents.
+"""
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
@@ -65,7 +77,7 @@ def main(argv: Sequence[str] | None = None) -> int:
 
 
 def _record(args: argparse.Namespace) -> Path:
-    return find.find_record(getattr(args, "record", None), os.environ, Path.cwd(), find.Settings.load(os.environ))
+    return find.find_record(getattr(args, "record", None), os.environ, Path.cwd(), Settings.load(os.environ))
 
 
 def _given(args: argparse.Namespace) -> dict:
@@ -92,7 +104,7 @@ def _new(args: argparse.Namespace) -> str:
     if args.dir:
         folder = cwd / Path(args.dir).expanduser()
     else:
-        folder = find.repo_root(cwd) / find.Settings.load(os.environ).folder / args.slug
+        folder = find.repo_root(cwd) / Settings.load(os.environ).folder / args.slug
     folder = folder.resolve()
     if above := find.records_above(folder):
         raise Refused(f"{above[0]} already covers that folder. Use it, or choose another folder with --dir")
@@ -168,6 +180,22 @@ def _write(path: Path, text: str) -> None:
         raise Refused(f"can't write {path}: {error.strerror}") from error
 
 
+def _serve(args: argparse.Namespace) -> str:
+    try:
+        from .page import server
+    except ModuleNotFoundError as error:
+        raise Refused(
+            f"the page needs {error.name}, which isn't installed. Install delivery-pages with its `page` extra: "
+            f'uv tool install "delivery-pages[page] @ git+https://github.com/pskillen/delivery-pages"'
+        ) from error
+    given = {name: getattr(args, name) for name in ("host", "port") if getattr(args, name) is not None}
+    if args.records:
+        given["records"] = tuple(args.records)
+    settings = dataclasses.replace(Settings.load(os.environ), **given)
+    server.serve(settings, Path.cwd())
+    return "stopped"
+
+
 # --- Arguments ---------------------------------------------------------------------------------------------------
 
 
@@ -234,6 +262,15 @@ def _parser() -> argparse.ArgumentParser:
     p.set_defaults(run=_show)
 
     top.add("check", "say whether the record is valid, and how to fix it if not").set_defaults(run=_check)
+
+    p = top.group.add_parser(
+        "serve", help="show every delivery on a web page", description=SERVE_HELP, allow_abbrev=False,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )  # fmt: skip
+    p.add_argument("--records", action="append", metavar="PATTERN", help="where to look. May be given more than once")
+    p.add_argument("--host", help="address to listen on (default: 127.0.0.1)")
+    p.add_argument("--port", type=int, help="(default: 8642)")
+    p.set_defaults(run=_serve)
 
     _phase_arguments(_Commands(top.add("phase", "add, edit or remove a phase"), "phase commands"))
     _step_arguments(

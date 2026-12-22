@@ -126,6 +126,8 @@ out of the record and leaves the file alone.
 | `delivery show --markdown` | A page for people. `--output PROGRESS.md` writes it to a file |
 | `delivery check` | `ok`, or every problem in the record. Run it after editing by hand |
 
+`delivery serve` shows every delivery on [a web page](page.md).
+
 ## Editing, removing, finishing
 
 - `phase edit` and `step edit` change only the options you give. An empty text, such as `--outcome ""`, clears a field, and
@@ -141,6 +143,8 @@ out of the record and leaves the file alone.
 | Setting | Variable | Default | Meaning |
 |---|---|---|---|
 | `folder` | `DELIVERY_FOLDER` | `tmp` | Where `new` puts deliveries, inside the repo |
+
+The page has [settings of its own](page.md#settings) in the same places.
 
 Settings live in `~/.config/delivery/config.toml` (or under `XDG_CONFIG_HOME`), such as `folder = "notes"`.
 `DELIVERY_CONFIG` names another file. A variable beats the file.

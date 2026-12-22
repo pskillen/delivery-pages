@@ -1,0 +1,460 @@
+// Fetches what the server knows, draws it, and draws it again when it changes without moving what the reader sees.
+
+import { diagram, pill, STATUS } from "./diagram.js";
+import { h, plural, shortWhen, when } from "./dom.js";
+import { foldsDone, startsOpen, stepsIn } from "./layout.js";
+import { docRow, stepSheet } from "./sheet.js";
+
+const ASK_EVERY = 3000;
+const STILL_LOOKING_EVERY = 5 * 60_000;
+const SHOWN_UPDATES = 3;
+const TABS = { overview: "Overview", phases: "Phases", documents: "Documents", notes: "Notes" };
+
+const app = document.getElementById("app");
+const isHome = app.dataset.page === "home";
+const said = h("p", { class: "sr", role: "status" });
+const sheet = h("div");
+const dialog = h("dialog", { "aria-labelledby": "sheet-title" }, sheet);
+document.body.append(dialog, said);
+
+let data = null;
+let text = ""; // `data` as it came, to tell whether anything has changed.
+let trouble = null; // Why what is shown may be out of date.
+let failures = 0;
+let drawnTimely = "";
+let redrawLines = () => {};
+
+// What the reader has done. `opened` is kept for when they come back from a document.
+const KEEP = `delivery-pages.opened ${location.pathname}`;
+const reader = { opened: remembered(), listed: {}, key: false, updates: false, kind: "All", phase: "", sheet: null };
+
+function remembered() {
+  try {
+    return JSON.parse(sessionStorage.getItem(KEEP)) ?? {};
+  } catch {
+    return {};
+  }
+}
+
+function remember() {
+  try {
+    sessionStorage.setItem(KEEP, JSON.stringify(reader.opened));
+  } catch {} // No storage: phases fold again after a visit to a document.
+}
+
+// --- Keeping up to date ---
+
+async function load() {
+  try {
+    const answer = await fetch("data.json", { cache: "no-cache" });
+    if (answer.status === 404) {
+      trouble = "This delivery's record has gone. This is how it last stood.";
+    } else if (answer.status === 503 && answer.headers.get("content-type")?.startsWith("text/plain")) {
+      trouble = `${(await answer.text()).trim()} This is how it last stood.`; // Said by this server, not a proxy.
+    } else if (!answer.ok) {
+      throw new Error(`The server answered ${answer.status}`);
+    } else {
+      const latest = await answer.text();
+      const parsed = JSON.parse(latest);
+      const changed = latest !== text;
+      const first = !data;
+      failures = 0;
+      trouble = null;
+      if (changed) {
+        if (!first) keepOpen();
+        data = parsed;
+        text = latest;
+        draw();
+        if (!first) said.textContent = "The page has been updated.";
+      }
+      if (first) look();
+    }
+  } catch {
+    failures += 1;
+    if (failures > 1) trouble = "Can't reach the server, so this may be out of date. If this stays, reload the page.";
+  }
+  if (timely() !== drawnTimely) draw();
+}
+
+/** What the reader can see open stays open, even if the news is that a phase has finished or has another step. */
+function keepOpen() {
+  if (isHome || document.hidden) return;
+  for (const phase of data.phases) {
+    if (startsOpen(phase, stepsIn(data, phase))) {
+      reader.opened[phase.id] ??= true;
+      reader.listed[phase.id] ??= true;
+    }
+    keepSteps(phase);
+  }
+}
+
+/** In a phase that is open and shows its finished steps, they stay on show. */
+function keepSteps(phase) {
+  if (reader.opened[phase.id] && !foldsDone(stepsIn(data, phase))) reader.opened[`${phase.id}:done`] = true;
+}
+
+let lastLook = 0;
+function look() {
+  if (isHome || !data || document.hidden) return;
+  lastLook = Date.now();
+  fetch("looked", { method: "POST" }).catch(() => {});
+}
+
+let timer;
+async function keepAsking() {
+  clearTimeout(timer);
+  if (document.hidden) return;
+  await load();
+  if (Date.now() - lastLook > STILL_LOOKING_EVERY) look();
+  clearTimeout(timer);
+  timer = setTimeout(keepAsking, ASK_EVERY);
+}
+document.addEventListener("visibilitychange", keepAsking);
+
+// --- Drawing ---
+
+function draw() {
+  const place = whereIsTheReader();
+  drawnTimely = timely();
+  const parts = !data ? [h("div", { class: "note" }, trouble)] : isHome ? homePage() : deliveryPage();
+  app.replaceChildren(...parts.flat(Infinity).filter(Boolean));
+  redrawLines();
+  fillSheet();
+  returnTo(place);
+}
+
+/** The first thing on show that can be found again, where it is, and what has the focus. */
+function whereIsTheReader() {
+  const focus = document.activeElement?.closest("[data-key]")?.dataset.key;
+  if (scrollY === 0) return { focus };
+  const below = document.querySelector("nav")?.getBoundingClientRect().bottom ?? 0;
+  const anchors = [];
+  for (const element of app.querySelectorAll("[data-key]")) {
+    const { top } = element.getBoundingClientRect();
+    if (top >= below && top < innerHeight) anchors.push([element.dataset.key, top]);
+  }
+  return { focus, anchors, scroll: scrollY };
+}
+
+function returnTo({ focus, anchors, scroll }) {
+  const find = (key) => app.querySelector(`[data-key="${CSS.escape(key)}"]`);
+  if (scroll != null) scrollTo(0, scroll);
+  for (const [key, top] of anchors ?? []) {
+    const element = find(key);
+    if (!element) continue;
+    scrollBy(0, element.getBoundingClientRect().top - top);
+    break;
+  }
+  if (focus && !dialog.open) find(focus)?.focus({ preventScroll: true });
+}
+
+function change(what) {
+  Object.assign(reader, what);
+  draw();
+}
+
+function open(key, on) {
+  reader.opened[key] = on;
+  if (!on) delete reader.opened[`${key}:done`]; // Opened again, it starts as it first did.
+  const phase = data.phases.find((p) => p.id === key);
+  if (on && phase) keepSteps(phase);
+  remember();
+  draw();
+}
+
+/** Everything shown that can change while the data stays the same. */
+const timely = () => JSON.stringify([notes(), isHome && data?.deliveries.map(quietFor)]);
+
+/** Things to know about the page as a whole. */
+function notes() {
+  const list = [trouble];
+  if (data && !isHome) {
+    if (data.problems.length) {
+      list.push(`The record is broken, so this is the last good version. What's wrong: ${data.problems.join("; ")}`);
+    }
+    if (data.others) list.push(`${plural(data.others, "other record")} use${data.others === 1 ? "s" : ""} this name. This is the latest.`);
+    const quiet = quietFor(data);
+    if (quiet) list.push(`Gone quiet: ${data.working[0]} is active, but nothing has changed for ${quiet}.`);
+  }
+  return list.filter(Boolean);
+}
+
+/** How long a delivery with a step of its own active has gone without a change, if that is too long. */
+function quietFor(delivery) {
+  const hours = (Date.now() - new Date(delivery.updated)) / 3_600_000;
+  if (delivery.finished || !delivery.working.length || hours < data.quiet_hours) return null;
+  if (hours < 1) return plural(Math.floor(hours * 60), "minute");
+  return hours < 48 ? plural(Math.floor(hours), "hour") : plural(Math.floor(hours / 24), "day");
+}
+
+const showNotes = () => notes().map((note) => h("div", { class: "note" }, note));
+const themeButton = () => h("button", { type: "button", id: "theme", "data-key": "theme" }, "Light / dark");
+const card = (...children) => h("section", { class: "card" }, children);
+
+// --- Home ---
+
+function homePage() {
+  const { deliveries, unreadable } = data;
+  const groups = [
+    ["Needs you", deliveries.filter((d) => !d.finished && d.asks)],
+    ["Working", deliveries.filter((d) => !d.finished && !d.asks)],
+    ["Finished", deliveries.filter((d) => d.finished)],
+  ].filter(([, rows]) => rows.length);
+  return [
+    h("div", { class: "top" }, h("h1", {}, "Deliveries"), themeButton()),
+    showNotes(),
+    h(
+      "main",
+      { class: "home" },
+      groups.map(([title, rows]) => card(h("h2", {}, title), rows.map(homeRow))),
+      unreadable.length > 0 &&
+        card(h("h2", {}, "Can't be read"), unreadable.map((r) => h("div", { class: "d" }, h("b", {}, r.path), h("div", { class: "mut" }, r.problems.join("; "))))),
+    ),
+    !groups.length && !unreadable.length && h("p", {}, "There are no deliveries where this page looks. Start one with ", h("code", {}, "delivery new"), "."),
+  ];
+}
+
+function homeRow(d) {
+  const quiet = quietFor(d);
+  const address = `${d.repo}/${d.delivery}/`;
+  const extra = [quiet && `quiet for ${quiet}`, d.broken && "the record is broken"].filter(Boolean).join(", ");
+  return h(
+    "a",
+    { class: "d", href: address, "data-key": address },
+    h("span", { class: "mut" }, d.repo),
+    h("br"),
+    h("b", {}, d.delivery),
+    ` · ${standing(d)}`,
+    extra && h("span", { class: "mut" }, ` (${extra})`),
+    bar(d.counts),
+  );
+}
+
+function standing(d) {
+  if (d.finished) return `finished ${shortWhen(d.finished)}`;
+  if (d.asks) return `${plural(d.asks, "thing")} for you`;
+  if (d.now.length > 1) return `${d.now.length} steps under way`;
+  if (d.now.length) return d.now[0].title;
+  if (d.counts.blocked) return `${plural(d.counts.blocked, "step")} blocked`;
+  return d.next.length ? `next: ${d.next[0]}` : "nothing under way";
+}
+
+function bar(counts) {
+  const parts = ["done", "active", "needs-you", "blocked", "todo"].map((status) => {
+    const part = h("i", { class: `b-${status}` });
+    part.style.flexGrow = (counts[status] ?? 0) + (status === "todo" ? (counts.parked ?? 0) : 0);
+    return part;
+  });
+  return h("span", { class: "bar", "aria-hidden": "true" }, parts);
+}
+
+// --- A delivery ---
+
+function deliveryPage() {
+  const d = data;
+  document.title = `${d.title} · ${d.repo}`;
+  const tab = location.hash.slice(1) in TABS ? location.hash.slice(1) : "overview";
+  const state = d.finished ? `Finished ${when(d.finished)}` : `Updated ${when(d.updated)}`;
+  const views = { overview, phases: phasesView, documents, notes: notesView };
+  return [
+    h("div", { class: "top" }, h("a", { href: "../../", "data-key": "home" }, "‹ All deliveries"), themeButton()),
+    h("div", { class: "repo" }, h("b", {}, d.repo), ` / ${d.delivery}`),
+    h("h1", {}, d.title),
+    h("div", { class: "mut" }, state),
+    showNotes(),
+    h(
+      "nav",
+      { "aria-label": "Views" },
+      Object.entries(TABS).map(([id, name]) => h("a", { href: `#${id}`, "aria-current": id === tab && "page", "data-key": `tab ${id}` }, name)),
+    ),
+    h("main", {}, views[tab](d)),
+  ];
+}
+
+function overview(d) {
+  const asks = d.asks.filter((a) => a.state === "open");
+  const drawn = diagram(d, reader.opened, columns(), { open, show: showStep });
+  redrawLines = drawn.lines;
+  sizes.disconnect();
+  sizes.observe(drawn.element);
+  const colours = { type: "button", "data-key": "colours", "aria-expanded": String(reader.key), onclick: () => change({ key: !reader.key }) };
+  return h(
+    "div",
+    { class: "grid" },
+    h("div", { class: "needs-c" }, asks.length ? needsYou(asks) : card(h("b", {}, "Nothing needs you."))),
+    h(
+      "section",
+      { class: "card dia-c" },
+      h("div", { class: "dh" }, h("h2", {}, "Progress"), h("button", colours, "Colours")),
+      reader.key && h("div", { class: "key" }, Object.keys(STATUS).map(pill)),
+      d.phases.length ? drawn.element : h("p", { class: "mut" }, "Nothing is planned yet."),
+    ),
+    h("div", { class: "since-c" }, updates(d), nowAndNext(d, asks)),
+  );
+}
+
+function needsYou(asks) {
+  return h(
+    "section",
+    { class: "card need" },
+    h("h2", {}, `Needs you (${asks.length})`),
+    asks.map((a, n) =>
+      h(
+        "button",
+        { type: "button", class: "ask", "data-key": `ask ${a.id}`, onclick: () => showStep(a.step) },
+        h("span", { class: "n" }, n + 1),
+        h("span", {}, h("b", {}, a.text), a.recommend && h("span", { class: "mut rec" }, `Recommended: ${a.recommend}`)),
+        h("i", { "aria-hidden": "true" }, "›"),
+      ),
+    ),
+  );
+}
+
+function updates(d) {
+  if (!d.updates.length) return card(h("h2", {}, "Since you last looked"), h("p", { class: "mut" }, "No updates yet."));
+  // Updates are stamped to the minute, so one from the minute of the last look may have come after it.
+  const minute = (at) => Math.floor(new Date(at) / 60_000);
+  const fresh = d.looked ? d.updates.filter((u) => minute(u.at) >= minute(d.looked)).length : d.updates.length;
+  const few = Math.min(fresh, SHOWN_UPDATES);
+  const shown = reader.updates ? d.updates : d.updates.slice(0, few);
+  const more = d.updates.length - few;
+  return card(
+    h("h2", {}, "Since you last looked"),
+    !fresh && h("p", { class: "mut" }, `Nothing new since ${when(d.looked)}.`),
+    shown.map((u, n) => row(shortWhen(u.at), h("span", { "data-key": `update ${u.at} ${u.text}`, class: reader.updates && n < fresh && d.looked && "fresh" }, u.text))),
+    more > 0 &&
+      h("button", { type: "button", class: "btn", "data-key": "updates", onclick: () => change({ updates: !reader.updates }) }, reader.updates ? "Show fewer" : `${more} earlier`),
+  );
+}
+
+const row = (label, content) => h("div", { class: "up" }, h("span", { class: "label" }, label), content);
+
+function nowAndNext(d, asks) {
+  const line = (label) => (id) => {
+    const step = d.steps.find((s) => s.id === id);
+    return row(label, h("button", { type: "button", "data-key": `${label} ${id}`, onclick: () => showStep(id) }, step.title));
+  };
+  const idle = d.finished
+    ? "This delivery is finished."
+    : asks.length
+      ? "No agent is working. It's waiting for you."
+      : "No agent is working.";
+  return card(h("h2", {}, "Now and next"), d.now.length ? d.now.map(line("Now")) : row("Now", h("span", {}, idle)), d.next.map(line("Next")));
+}
+
+function phasesView(d) {
+  if (!d.phases.length) return card(h("p", { class: "mut" }, "Nothing is planned yet."));
+  return card(
+    d.phases.map((p) => {
+      const steps = stepsIn(d, p);
+      const isOpen = reader.listed[p.id] ?? startsOpen(p, steps);
+      const toggle = () => change({ listed: { ...reader.listed, [p.id]: !isOpen } });
+      return h(
+        "div",
+        { class: "pr" },
+        h("button", { type: "button", class: "head", "aria-expanded": String(isOpen), "data-key": `phase ${p.id}`, onclick: toggle }, h("span", {}, p.title), pill(p.status)),
+        isOpen && [testPlans(d, steps), steps.map(phaseStep), !steps.length && h("p", { class: "mut" }, "No steps yet."), h("div", { class: "end" })],
+      );
+    }),
+  );
+}
+
+/** The phase's own test plans, and any that its asks point to. */
+function testPlans(d, steps) {
+  const ids = steps.map((s) => s.id);
+  const asked = d.asks.filter((a) => ids.includes(a.step)).map((a) => a.doc);
+  const plans = d.docs.filter((doc) => doc.kind === "test plan" && (ids.includes(doc.step) || asked.includes(doc.id)));
+  return h(
+    "div",
+    { class: "slot" },
+    h("b", {}, "Test plan"),
+    plans.map((doc) => h("div", {}, h("a", { class: "btn", href: `docs/${doc.id}`, "data-key": `plan ${doc.id}` }, doc.title))),
+    !plans.length && h("div", { class: "mut" }, "None yet"),
+  );
+}
+
+function phaseStep(s) {
+  const notes = [s.status === "blocked" && `Blocked: ${s.blocked_by}`, s.failure && `Check found: ${s.failure}`, s.outcome];
+  return h(
+    "button",
+    { type: "button", class: "st", "data-key": `step ${s.id}`, onclick: () => showStep(s.id) },
+    h("span", {}, s.title),
+    pill(s.status),
+    notes.filter(Boolean).map((note) => h("span", { class: "mut" }, note)),
+  );
+}
+
+function documents(d) {
+  if (!d.docs.length) return card(h("p", { class: "mut" }, "No documents yet."));
+  const kinds = ["All", ...new Set(d.docs.map((doc) => doc.kind))];
+  const kind = kinds.includes(reader.kind) ? reader.kind : "All";
+  const phaseOf = (doc) => d.steps.find((s) => s.id === doc.step).phase;
+  const phases = d.phases.filter((p) => d.docs.some((doc) => phaseOf(doc) === p.id));
+  const phase = phases.some((p) => p.id === reader.phase) ? reader.phase : "";
+  const shown = d.docs.filter((doc) => (kind === "All" || doc.kind === kind) && (!phase || phaseOf(doc) === phase));
+  const chip = (name) =>
+    h("button", { type: "button", "aria-pressed": String(name === kind), "data-key": `kind ${name}`, onclick: () => change({ kind: name }) }, name[0].toUpperCase() + name.slice(1));
+  const option = (id, name) => h("option", { value: id, selected: id === phase }, name);
+  const pickPhase = { "aria-label": "Phase", "data-key": "phase filter", onchange: (event) => change({ phase: event.target.value }) };
+  return [
+    h("div", { class: "chips" }, kinds.map(chip), phases.length > 1 && h("select", pickPhase, option("", "All phases"), phases.map((p) => option(p.id, p.title)))),
+    card(shown.map((doc) => docRow(d, doc)), !shown.length && h("p", { class: "mut" }, "None of that type in that phase.")),
+  ];
+}
+
+function notesView(d) {
+  const list = d.docs.filter((doc) => doc.kind === "note");
+  return card(h("h2", {}, "Notes"), list.map((doc) => docRow(d, doc)), !list.length && h("p", { class: "mut" }, "No notes yet."));
+}
+
+// --- The sheet for one step ---
+
+function showStep(id) {
+  reader.sheet = id;
+  reader.from = document.activeElement?.closest("[data-key]")?.dataset.key;
+  fillSheet();
+  if (!dialog.open) dialog.showModal();
+  sheet.scrollTop = 0;
+}
+
+function fillSheet() {
+  if (!reader.sheet) return;
+  const step = data.steps.find((s) => s.id === reader.sheet);
+  if (!step) return dialog.close();
+  const place = sheet.scrollTop;
+  const focused = sheet.contains(document.activeElement) && document.activeElement !== sheet;
+  const key = document.activeElement?.dataset.key;
+  const close = h("button", { type: "button", class: "btn", onclick: () => dialog.close() }, "Close");
+  sheet.replaceChildren(...[stepSheet(data, step), close].flat(Infinity).filter(Boolean));
+  sheet.scrollTop = place;
+  const same = key && sheet.querySelector(`[data-key="${CSS.escape(key)}"]`);
+  if (focused) (same || close).focus({ preventScroll: true });
+}
+
+dialog.addEventListener("click", (event) => event.target === dialog && dialog.close());
+dialog.addEventListener("close", () => {
+  reader.sheet = null;
+  app.querySelector(`[data-key="${CSS.escape(reader.from ?? "")}"]`)?.focus({ preventScroll: true });
+});
+
+// --- Size ---
+
+const columns = () => (innerWidth >= 1030 ? 3 : 2); // Boxes abreast. Below that, the side column leaves too little room.
+let drawnFor = columns();
+const sizes = new ResizeObserver(() => {
+  if (drawnFor !== columns()) {
+    drawnFor = columns();
+    draw();
+  } else {
+    redrawLines();
+  }
+});
+
+addEventListener("hashchange", () => {
+  if (!data || isHome) return;
+  draw();
+  const nav = document.querySelector("nav");
+  if (nav.getBoundingClientRect().top <= 0) scrollTo(0, nav.parentElement.querySelector("main").offsetTop - nav.offsetHeight);
+});
+
+keepAsking();
