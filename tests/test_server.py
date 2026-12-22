@@ -529,6 +529,39 @@ def test_words_in_angle_brackets_are_not_lost(client, garden):
     assert "a remark" not in html
 
 
+@pytest.mark.parametrize(
+    ("text", "shown"),
+    [
+        ("<picture><source srcset=b.png><img src=a.png alt=x></picture>", '<img src="../files/docs/a.png" alt="x">'),
+        ("<article id=a>\n\ntext\n\n</article>", '<div id="a">\n<p>text</p>\n</div>'),
+        ("<nav><a href=a.md>A</a></nav>", "<div><a "),
+        ("<header>T</header>\n\nend", "<div>T</div>\n<p>end</p>"),
+        ("<font color=red>red</font> <cite>C</cite> <bdi>B</bdi> <big>G</big>", "<p>red C B G</p>"),
+        ('<button type="button" data-a="b">One</button><button>Two</button>', "<p> One  Two </p>"),
+        ("At <time>12:00</time> and <time datetime=x>13</time>", "<p>At 12:00 and 13</p>"),
+        ("<table><colgroup><col width=1></colgroup><tr><td>1</td></tr></table>", "<table><tbody><tr><td>1</td>"),
+        ('<label>Area <select id="a"><option value="1">One</option></select></label> end', "<p> Area   end</p>"),
+        ("<label>One</label><label>Two</label><img id=a alt=b>", "<p> One  Two </p>"),
+        ("<select>\n\n- a\n\n```\ncode\n```\n\n<option>x</option>\n\n</select>\n\nend", "<p>end</p>"),
+        ("<svg viewBox='0 0 1 1'>\n<text>in</text>\n\n<g>in</g></svg>\n\nend", "<p>end</p>"),
+        ("a <svg><svg><path d=a/></svg>in</svg> b", "<p>a  b</p>"),
+        ("<script>\nif (a<b && c>d) '<select>'\n</script>\n\nend", "<p>end</p>"),
+        ("<math><mi>x</mi><mo>=</mo><mn>1</mn></math>", "<p>x=1</p>"),
+        ('<input type="range"> <input type="text" value="in">end', "<p> end</p>"),
+        # A tag with neither attributes nor an end is a word in brackets, even if HTML has one of that name.
+        ("Run it at <time> with <label> and <input>.", "at &lt;time&gt; with &lt;label&gt; and &lt;input&gt;."),
+        ("From <time> to <time> at <time>12</time>", "From &lt;time&gt; to &lt;time&gt; at 12"),
+        ("<select> or <code>", "&lt;select&gt; or &lt;code&gt;"),
+        ("one<br>two<wbr>three", "one<br>two<wbr>three"),
+    ],
+)
+def test_html_that_the_page_does_not_allow_leaves_its_text(client, garden, text, shown):
+    html = article(show(client, garden, text))
+    assert shown in html
+    assert "\ncode" not in html
+    assert not re.search(r"&lt;(/|\w+ )|\bin\b", html)
+
+
 def test_links_between_notes(client, garden):
     write(garden, "reports/soil.md", "# Soil\n\n[plan](../docs/plan.md#why) [home](.) [beds](../docs/beds.md)")
     html = article(

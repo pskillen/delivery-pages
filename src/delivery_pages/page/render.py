@@ -23,6 +23,7 @@ from mdit_py_plugins.front_matter import front_matter_plugin
 from mdit_py_plugins.tasklists import tasklists_plugin
 
 from .. import files
+from . import markup
 
 MEMORY = 1_500_000_000  # Bytes.
 DEEPEST = 100  # How many lists and quotes may lie in each other. The parser leaves out all that lies deeper.
@@ -128,20 +129,6 @@ CLASSES = {
 SCHEMES = re.compile(r"(https?://|mailto:|tel:)", re.IGNORECASE)
 DATA = re.compile(r"data:(image|audio|video)/[a-z0-9.+-]+[;,]", re.IGNORECASE)
 
-SCRIPT_OR_STYLE = re.compile(r"<(script|style)\b[^>]*>.*?</\1\s*>", re.IGNORECASE | re.DOTALL)
-PIECE_OF_HTML = re.compile(r"""<!--.*?-->|</?([a-zA-Z][^\s>/]*)(?:"[^"]*"|'[^']*'|[^'"<>])*>|<""", re.DOTALL)
-
-
-def _only_known_tags(html: str) -> str:
-    """Tags that aren't HTML, such as `<name>` in a sentence, are meant to be read. So are loose brackets."""
-
-    def shown(piece: re.Match[str]) -> str:
-        if piece[0].startswith("<!--"):
-            return ""
-        return piece[0] if piece[1] and piece[1].lower() in TAGS else escape(piece[0], quote=False)
-
-    return PIECE_OF_HTML.sub(shown, SCRIPT_OR_STYLE.sub("", html))
-
 
 def _slug(text: str) -> str:
     """As GitHub makes them, because that is what people write in links."""
@@ -195,6 +182,11 @@ def _headings(state: StateCore) -> None:
             found.append({"level": int(token.tag[1]), "id": token.attrGet("id"), "text": text, "block": blocks})
 
 
+def _tidy(state: StateCore) -> None:
+    leaves = [leaf for token in state.tokens for leaf in (token.children or [] if token.type == "inline" else [token])]
+    markup.tidy(leaves, TAGS)
+
+
 def _reader() -> MarkdownIt:
     md = MarkdownIt("commonmark", {"html": True, "linkify": True, "maxNesting": DEEPEST}).enable(
         ["table", "strikethrough", "linkify"]
@@ -203,6 +195,7 @@ def _reader() -> MarkdownIt:
     md.use(footnote_plugin).use(front_matter_plugin).use(tasklists_plugin)
     md.core.ruler.push("headings", _headings)
     md.core.ruler.push("columns", _columns)
+    md.core.ruler.push("tidy", _tidy)
     md.validateLink = lambda address: True  # `_allowed` judges every address, however it was written.
 
     def fence(self, tokens, i, options, env):
@@ -231,9 +224,6 @@ def _reader() -> MarkdownIt:
         classes = [*([side[0]] if side else []), *(["narrow"] if tokens[i].meta.get("narrow") else [])]
         return f"<{tokens[i].tag}" + (f' class="{" ".join(classes)}"' if classes else "") + ">"
 
-    def html(self, tokens, i, options, env):
-        return _only_known_tags(tokens[i].content)
-
     md.add_render_rule("fence", fence)
     md.add_render_rule(
         "code_block", lambda self, tokens, i, *_: f"<pre><code>{escape(tokens[i].content)}</code></pre>\n"
@@ -243,8 +233,6 @@ def _reader() -> MarkdownIt:
     md.add_render_rule("td_open", cell_open)
     md.add_render_rule("table_open", lambda *_: '<div class="tw" tabindex="0"><table>')
     md.add_render_rule("table_close", lambda *_: "</table></div>")
-    md.add_render_rule("html_inline", html)
-    md.add_render_rule("html_block", html)
     md.add_render_rule(
         "front_matter", lambda self, tokens, i, *_: f"<pre><code>{coloured(tokens[i].content, 'yaml')}</code></pre>"
     )
