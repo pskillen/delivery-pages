@@ -3,6 +3,7 @@
 import copy
 import re
 import types
+from datetime import UTC, datetime
 
 import pytest
 
@@ -233,6 +234,7 @@ Q = "asks.0.questions"
         ("answers.0.by", "owner", "Use one of: page, agent"),
         ("answers.4.note", None, "it says nothing"),
         ("answers.4.value", "yes", "go with a question"),
+        ("answers.4.ask", "thyme", "the note on 2.0: no ask with questions is called thyme"),
         ("asks.0.state", "answered", "have `state: answered` and an `answer` together"),
     ],
 )
@@ -284,6 +286,7 @@ def test_an_ask_without_a_revision_has_answers_without_one(tested):
         ("Shall I buy the lamps and release 2.1.0?", False),
         ("Release 2.1.0, then reset the lamps and format their storage?", False),
         ("Release 2.1.0, then format its storage?", False),
+        ("Release 2.1.0 and reset the lamps?", False),
         ("Merge PR 12 and remove the old lamps?", False),
         ("Deploy it to the test site and drop the old tables?", False),
         ("Deploy 2.1.0, overwriting the shed?", False),
@@ -1001,6 +1004,18 @@ def test_chat_replaces_an_unread_answer_in_the_open(record, delivery, ask):
     assert the(record).read
 
 
+def test_chat_may_correct_itself(record, delivery, ask):
+    """What an agent wrote down is no news to it, even while something else from the page is."""
+    ask(text="Do the lights come on?\nIs it warm?")
+    from_page(record, ("lights", "q1", None, "no"), at=EARLY)
+    delivery.ok("answer", "lights", "q2=no")
+    delivery.ok("answer", "lights", "q2=yes")
+    assert "Not read until now" not in results_file(record)
+    delivery.ok("revision", "1.0", "Old lamps")
+    delivery.ok("answer", "lights", "--noticed", "It hums", "--revision", "1.0")
+    assert "NOTICED on 1.0 (from chat): It hums" in delivery.ok("results", "--revision", "1.0")
+
+
 def test_an_answer_that_was_waiting_on_the_phone_while_chat_moved_on(record, delivery, ask):
     ask(text=f"Do the lights come on?\n{MERGE}")
     delivery.ok("answer", "lights", "q1=yes", "q2=no")
@@ -1010,6 +1025,24 @@ def test_an_answer_that_was_waiting_on_the_phone_while_chat_moved_on(record, del
     assert "yes (from chat). Not read until now, from the page: No" in results_file(record)
     assert the(record).read is None
     assert not is_shown_as_ok(record)
+
+
+def test_a_yes_that_chat_took_back(record, delivery, ask):
+    ask(text=MERGE)
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    from_page(record, ("lights", "q1", None, "yes"), at=now)
+    assert is_shown_as_ok(record)
+    delivery.ok("answer", "lights", "q1=no")
+    assert not is_shown_as_ok(record)
+    assert "No (from chat). Not read until now, from the page: Yes (this no longer counts)" in results_file(record)
+
+
+def test_chat_is_told_when_the_page_has_a_later_answer(record, delivery, ask):
+    ask(text="Do the lights come on?")
+    from_page(record, ("lights", "q1", None, "no"), at="2099-01-01T00:00:00Z")
+    before = record.read_bytes()
+    assert "q1: a later answer from the page is there" in delivery.refused("answer", "lights", "q1=yes")
+    assert record.read_bytes() == before
 
 
 def test_a_step_with_something_unread_stays(record, delivery, ask):
@@ -1052,6 +1085,18 @@ def test_fine_before_goes_by_the_last_answer(record, delivery, ask):
     d = store.read(record)
     [row] = [row for row in guided.Tests(d).rows(d.asks[-1]) if row.key == "q1.back"]
     assert guided.Tests(d).fine_before(d.asks[-1], row).revision == "1.0"
+
+
+def test_the_last_answer_is_the_one_given_last(record, delivery, ask):
+    """And not the one on the revision that was added last."""
+    delivery.ok("revision", "1.0", "Old lamps")
+    ask(text="Do the lights come on?\nIs it warm?")
+    from_page(record, ("lights", "q1", None, "yes"), ("lights", "q2", None, "no"), at=EARLY)
+    delivery.ok("revision", "2.1", "Mended", "--retest", "lights")
+    assert "fine before, not asked again: q1" in results_file(record)
+    delivery.ok("answer", "lights", "q1=no", "--revision", "1.0")
+    assert "NOT ASKED AGAIN q1, though its last answer on 1.0 was: No" in results_file(record)
+    assert "Asked again in lights: q1 q2" in delivery.ok("revision", "2.2", "Mended again", "--retest", "lights")
 
 
 # --- One person's way of writing ---------------------------------------------------------------------------------

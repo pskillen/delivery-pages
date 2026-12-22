@@ -729,6 +729,17 @@ def test_no_single_answer_can_hold_up_the_rest(local, record):
         assert {a["state"] for a in others} <= {"saved", "older", "refused"}
 
 
+def test_something_noticed_that_makes_no_sense(local):
+    bare = {"ask": "lights", "note": "Smoke", "revision": "2.1", "at": MOMENT}
+    more = ({"row": "Front"}, {"value": "yes"}, {"missed": "skipped"}, {"ask": "gone"}, {"note": " "})
+    said = send(local, *(bare | one for one in more)).json()["answers"]
+    assert [a.get("why") for a in said] == [
+        *["it doesn't say which question it answers"] * 3,
+        "this isn't asked any more",
+        "there is nothing in it",
+    ]
+
+
 def test_what_nobody_thought_of_is_refused_alone(local, record, monkeypatch):
     """As if a check were missing: the record as a whole still says no, and only to that one."""
     monkeypatch.setattr(changes_guided, "_refusal", lambda *given: None)
@@ -837,6 +848,29 @@ def test_the_same_for_a_test(local, record, fast):
     assert questions(local)["q5"]["rows"][0]["answer"]["said"] == "A"
 
 
+def held_up(phone, answer, until):
+    """Sent so many seconds ago, and here only now. So to the server it seems to have been given that much later."""
+    body = {"answers": [answer], "sent": phone.clock(until)}
+    return phone.client.post(ANSWERS, json=body, headers=HERE).json()["answers"][0]["state"]
+
+
+def test_every_answer_that_came_is_remembered(local):
+    phone = Phone(local)
+    first, second, third, fourth = (phone.tap(v, ago, "q5") for v, ago in (("A", 90), ("B", 80), ("C", 70), ("D", 60)))
+    assert phone.send(first, second, fourth, third) == ["saved", "saved", "saved", "older"]
+    for answer, given in ((first, 90), (second, 80), (third, 70)):
+        assert held_up(phone, answer, given - 1) == "older"
+    assert questions(local)["q5"]["rows"][0]["answer"]["said"] == "D"
+
+
+def test_a_no_said_twice_keeps_its_later_time(local, record):
+    phone = Phone(local)
+    assert phone.send(phone.tap("no", 10)) == ["saved"]
+    assert held_up(phone, phone.tap("no", 20), 15) == "saved"
+    assert held_up(phone, phone.tap("yes", 15), 14) == "older"
+    assert ok_line(record) == "REFUSED"
+
+
 def test_a_resent_answer_does_not_make_itself_younger(local, record):
     """It is on the way again for so long that by the server's reckoning it seems to have been given later."""
     phone = Phone(local)
@@ -875,6 +909,11 @@ def test_two_phones_with_different_clocks(local, record):
     assert behind.send(behind.tap("B", 10, "q5")) == ["saved"], "though its clock says earlier"
     assert ahead.send(ahead.tap("C", 15, "q5")) == ["older"]
     assert questions(local)["q5"]["rows"][0]["answer"]["said"] == "B"
+    assert ahead.send(ahead.tap("yes", 19)) == ["saved"]
+    assert behind.send(behind.tap("no", 10)) == ["saved"]
+    assert ok_line(record) == "REFUSED"
+    assert ahead.send(ahead.tap("yes", 15)) == ["older"], "though its clock says later"
+    assert ok_line(record) == "REFUSED"
 
 
 @pytest.mark.parametrize("sent", ["now", "2026-01-02T10:00:00", 5, [], "0001-01-01T00:00:00+14:00"])
