@@ -255,3 +255,10 @@ def test_text_like_a_date_is_quoted(text):
 @pytest.mark.parametrize("text", ["2030-01-01T12:00Z", "3 beds dug", "Beds"])
 def test_ordinary_text_is_bare(text):
     assert yamltext.dump({"title": text}) == f"title: {text}\n"
+
+
+def test_a_wrong_edit_is_caught(monkeypatch):
+    """Whatever goes wrong inside, a text that doesn't hold the new data is never handed over."""
+    monkeypatch.setattr(yamltext, "_inline", lambda value: "Something else")
+    with pytest.raises(yamltext.CannotEdit, match="would not read back the same"):
+        yamltext.edit("title: Old\n", {"title": "New"})
