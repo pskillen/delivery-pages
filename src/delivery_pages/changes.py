@@ -7,29 +7,22 @@ result is valid is for `rules` alone, which `store` runs on it before anything i
 from collections.abc import Sequence
 from typing import Any
 
-from ruamel.yaml.comments import CommentedMap, CommentedSeq
-
 from . import words as w
 from .model import status_from_stages
 from .store import Refused, now
-from .yamltext import block, drop, inline
+
+Data = dict[str, Any]
 
 
-def new(slug: str, repo: str, title: str) -> CommentedMap:
-    sections: dict[str, Any] = {name: [] for name in ("phases", "steps", "asks", "docs", "updates")}
-    return block(delivery=slug, repo=repo, title=title, updated=now(), **sections)
+def new(slug: str, repo: str, title: str) -> Data:
+    head = {"delivery": slug, "repo": repo, "title": title, "updated": now()}
+    return head | {name: [] for name in ("phases", "steps", "asks", "docs", "updates")}
 
 
 # --- Finding things ----------------------------------------------------------------------------------------------
 
 
-def _section(data: CommentedMap, name: str) -> CommentedSeq:
-    if not data.get(name):  # An empty list is written `[]`; start one that takes a line per item.
-        data[name] = CommentedSeq()
-    return data[name]
-
-
-def _find(data: CommentedMap, section: str, name: str) -> CommentedMap:
+def _find(data: Data, section: str, name: str) -> Data:
     items = data.get(section, [])
     for item in items:
         if item["id"] == name:
@@ -38,31 +31,33 @@ def _find(data: CommentedMap, section: str, name: str) -> CommentedMap:
     raise Refused(f"there is no {section[:-1]} called {name}. Known: {known}")
 
 
-def _remove(data: CommentedMap, section: str, name: str) -> None:
-    items = data[section]
-    del items[items.index(_find(data, section, name))]
-    if not items:
-        data[section] = inline([])
+def _remove(data: Data, section: str, name: str) -> None:
+    data[section].remove(_find(data, section, name))
 
 
-def _open(data: CommentedMap) -> None:
+def _fields(**given: Any) -> Data:
+    """A new item. `led_by` becomes `led-by`, `for_` becomes `for`, and None is left out."""
+    return {k.rstrip("_").replace("_", "-"): v for k, v in given.items() if v is not None}
+
+
+def _open(data: Data) -> None:
     if "finished" in data:
         raise Refused("this delivery is finished. Run `delivery reopen` before changing it")
 
 
-def _set(item: CommentedMap, **fields: Any) -> None:
+def _set(item: Data, **fields: Any) -> None:
     """Sets the fields that were given. An empty text or list removes the field."""
     for name, value in fields.items():
         key = name.replace("_", "-")
         if value is None:
             continue
         if value == "" or value == []:
-            drop(item, key)
+            item.pop(key, None)
         else:
-            item[key] = inline(value) if isinstance(value, list) else value
+            item[key] = value
 
 
-def _touch(step: CommentedMap) -> None:
+def _touch(step: Data) -> None:
     step["changed"] = now()
 
 
@@ -70,7 +65,7 @@ def _touch(step: CommentedMap) -> None:
 
 
 def phase_add(
-    data: CommentedMap,
+    data: Data,
     name: str,
     title: str,
     led_by: str | None = None,
@@ -78,19 +73,19 @@ def phase_add(
     before: str | None = None,
 ) -> str:
     _open(data)
-    phases = _section(data, "phases")
+    phases = data.setdefault("phases", [])
     place = phases.index(_find(data, "phases", before)) if before else len(phases)
-    phases.insert(place, block(id=name, title=title, led_by=led_by, milestone=milestone))
+    phases.insert(place, _fields(id=name, title=title, led_by=led_by, milestone=milestone))
     return f"phase {name} added"
 
 
-def phase_edit(data: CommentedMap, name: str, **fields: str | None) -> str:
+def phase_edit(data: Data, name: str, **fields: str | None) -> str:
     _open(data)
     _set(_find(data, "phases", name), **fields)
     return f"phase {name} changed"
 
 
-def phase_remove(data: CommentedMap, name: str) -> str:
+def phase_remove(data: Data, name: str) -> str:
     _open(data)
     _find(data, "phases", name)
     if steps := [s["id"] for s in data.get("steps", []) if s["phase"] == name]:
@@ -103,7 +98,7 @@ def phase_remove(data: CommentedMap, name: str) -> str:
 
 
 def step_add(
-    data: CommentedMap,
+    data: Data,
     name: str,
     title: str,
     phase: str,
@@ -113,24 +108,24 @@ def step_add(
     external: str | None = None,
 ) -> str:
     _open(data)
-    step = block(id=name, phase=phase, title=title, kind=kind, after=inline(after) if after else None)
+    step = _fields(id=name, phase=phase, title=title, kind=kind, after=after or None)
     if external:
         step["external"] = external
     if kind == "build":
-        step["stages"] = inline(dict.fromkeys((["plan"] if plan_stage else []) + ["build", "check"], w.TODO))
+        step["stages"] = dict.fromkeys((["plan"] if plan_stage else []) + ["build", "check"], w.TODO)
     else:
         step["status"] = w.TODO
-    _section(data, "steps").append(step)
+    data.setdefault("steps", []).append(step)
     return f"step {name} added to {phase}"
 
 
-def step_edit(data: CommentedMap, name: str, **fields: Any) -> str:
+def step_edit(data: Data, name: str, **fields: Any) -> str:
     _open(data)
     _set(_find(data, "steps", name), **fields)
     return f"step {name} changed"
 
 
-def step_remove(data: CommentedMap, name: str, everything: bool = False) -> str:
+def step_remove(data: Data, name: str, everything: bool = False) -> str:
     _open(data)
     _find(data, "steps", name)
     if waiting := [s["id"] for s in data["steps"] if name in s.get("after", [])]:
@@ -147,7 +142,7 @@ def step_remove(data: CommentedMap, name: str, everything: bool = False) -> str:
 
 
 def step_status(
-    data: CommentedMap,
+    data: Data,
     name: str,
     status: str,
     by: str | None = None,
@@ -159,7 +154,7 @@ def step_status(
     step = _find(data, "steps", name)
     step["status"] = status
     if status != w.BLOCKED:
-        drop(step, "blocked-by")
+        step.pop("blocked-by", None)
     _set(step, blocked_by=by, outcome=outcome)
     if agent or session:
         _credit(step, agent, session, step["kind"])
@@ -167,23 +162,21 @@ def step_status(
     return f"step {name} is {status}"
 
 
-def pr_add(data: CommentedMap, name: str, url: str) -> str:
+def pr_add(data: Data, name: str, url: str) -> str:
     _open(data)
     step = _find(data, "steps", name)
-    if not step.get("prs"):
-        step["prs"] = CommentedSeq()
-    step["prs"].append(url)
+    step.setdefault("prs", []).append(url)
     return f"pull request added to {name}"
 
 
-def pr_remove(data: CommentedMap, name: str, url: str) -> str:
+def pr_remove(data: Data, name: str, url: str) -> str:
     _open(data)
     step = _find(data, "steps", name)
     if url not in step.get("prs", []):
         raise Refused(f"step {name} has no pull request {url}")
-    del step["prs"][step["prs"].index(url)]
+    step["prs"].remove(url)
     if not step["prs"]:
-        drop(step, "prs")
+        step.pop("prs", None)
     return f"pull request removed from {name}"
 
 
@@ -191,7 +184,7 @@ def pr_remove(data: CommentedMap, name: str, url: str) -> str:
 
 
 def stage(
-    data: CommentedMap,
+    data: Data,
     name: str,
     which: str,
     action: str,
@@ -221,7 +214,7 @@ def stage(
     return f"{name}: {which.title()} {said}. The step is {status_from_stages(step['stages'])}{note}"
 
 
-def _start(data: CommentedMap, step: CommentedMap, which: str, session: str | None) -> str:
+def _start(data: Data, step: Data, which: str, session: str | None) -> str:
     stages, name = step["stages"], step["id"]
     state = stages.get(which)
     if state == w.ACTIVE:
@@ -253,21 +246,20 @@ def _start(data: CommentedMap, step: CommentedMap, which: str, session: str | No
     return ""
 
 
-def _finish_plan(data: CommentedMap, step: CommentedMap, session: str | None) -> None:
+def _finish_plan(data: Data, step: Data, session: str | None) -> None:
     """Whoever starts Build has finished planning. In a planner-led phase the plan must exist already."""
     if step["stages"].get("plan") == w.TODO:
         phase = _find(data, "phases", step["phase"])
         if phase.get("led-by") == "planner":
             raise Refused(f"phase {phase['id']} is planner-led, so record the plan before Build starts")
         step["stages"]["plan"] = w.DONE
-        step.setdefault("runs", CommentedSeq()).append(
-            inline({"agent": "", "session": session, "did": inline(["plan"])})  # `_credit` adds the name.
-        )
+        # `_credit` adds the name.
+        step.setdefault("runs", []).append({"agent": "", "session": session, "did": ["plan"]})
     elif step["stages"].get("plan") == w.ACTIVE:
         step["stages"]["plan"] = w.DONE
 
 
-def _end(step: CommentedMap, which: str, action: str) -> None:
+def _end(step: Data, which: str, action: str) -> None:
     stages, name = step["stages"], step["id"]
     state = stages.get(which)
     can_end = (w.ACTIVE, w.TODO) if which == "check" else (w.ACTIVE,)
@@ -278,12 +270,11 @@ def _end(step: CommentedMap, which: str, action: str) -> None:
     stages[which] = w.FAILED if action == "fail" else w.DONE
 
 
-def _credit(step: CommentedMap, agent: str | None, session: str | None, did: str) -> None:
+def _credit(step: Data, agent: str | None, session: str | None, did: str) -> None:
     if not (agent and session):
         raise Refused("give --agent and --session together")
-    if not step.get("runs"):
-        step["runs"] = CommentedSeq()
-    for run in step["runs"]:
+    runs = step.setdefault("runs", [])
+    for run in runs:
         if run["session"] == session:
             if run["agent"] not in ("", agent):
                 raise Refused(f"session {session} is already recorded as {run['agent']}, not {agent}")
@@ -291,14 +282,14 @@ def _credit(step: CommentedMap, agent: str | None, session: str | None, did: str
             if did not in run["did"]:
                 run["did"].append(did)
             return
-    step["runs"].append(inline({"agent": agent, "session": session, "did": inline([did])}))
+    runs.append({"agent": agent, "session": session, "did": [did]})
 
 
 # --- Asks --------------------------------------------------------------------------------------------------------
 
 
 def ask(
-    data: CommentedMap,
+    data: Data,
     name: str,
     text: str,
     step: str | None = None,
@@ -322,16 +313,16 @@ def ask(
     elif phase or title or after:
         raise Refused("--phase, --title and --after describe a new owner step, so they don't go with --step")
     owner = _find(data, "steps", step)
-    made = block(id=name, step=step, text=text, recommend=recommend, why=why, doc=doc, state=w.OPEN, asked=now())
-    _section(data, "asks").append(made)
+    made = _fields(id=name, step=step, text=text, recommend=recommend, why=why, doc=doc, state=w.OPEN, asked=now())
+    data.setdefault("asks", []).append(made)
     if owner["kind"] == "owner":
         owner["status"] = w.NEEDS_YOU
-        drop(owner, "blocked-by")
+        owner.pop("blocked-by", None)
         _touch(owner)
     return f"ask {name} is open on step {step}"
 
 
-def _only_phase(data: CommentedMap) -> str:
+def _only_phase(data: Data) -> str:
     phases = [p["id"] for p in data.get("phases", [])]
     active = {
         s["phase"]
@@ -344,15 +335,15 @@ def _only_phase(data: CommentedMap) -> str:
     raise Refused(f"say which phase the question belongs to with --phase. Known: {', '.join(phases) or 'none yet'}")
 
 
-def answer(data: CommentedMap, name: str, text: str) -> str:
+def answer(data: Data, name: str, text: str) -> str:
     return _close(data, name, w.ANSWERED, text)
 
 
-def withdraw(data: CommentedMap, name: str) -> str:
+def withdraw(data: Data, name: str) -> str:
     return _close(data, name, w.WITHDRAWN, None)
 
 
-def _close(data: CommentedMap, name: str, state: str, text: str | None) -> str:
+def _close(data: Data, name: str, state: str, text: str | None) -> str:
     _open(data)
     item = _find(data, "asks", name)
     if item["state"] != w.OPEN:
@@ -373,7 +364,7 @@ def _close(data: CommentedMap, name: str, state: str, text: str | None) -> str:
 
 
 def doc_publish(
-    data: CommentedMap,
+    data: Data,
     path: str,
     content_hash: str,
     name: str | None = None,
@@ -382,7 +373,7 @@ def doc_publish(
 ) -> str:
     """`path` is relative to the record's folder. A document is recognised by its id, or else by its path."""
     _open(data)
-    docs: Sequence[CommentedMap] = data.get("docs", [])
+    docs: Sequence[Data] = data.get("docs", [])
     doc = next((d for d in docs if (d["id"] == name if name else d["path"] == path)), None)
     if doc is None:
         if missing := [f"--{f}" for f in ("step", "kind") if not fields.get(f)]:
@@ -393,7 +384,7 @@ def doc_publish(
         title = fields.get("title") or default_title or name
         if len(title) > w.LIMITS["doc", "title"] and not fields.get("title"):
             raise Refused(f"the heading of {path} is too long for a title. Give a short one with --title")
-        doc = block(
+        doc = _fields(
             id=name,
             step=fields["step"],
             kind=fields["kind"],
@@ -407,7 +398,7 @@ def doc_publish(
             doc["approved"] = 1
         doc["hash"] = content_hash
         doc["published"] = now()
-        _section(data, "docs").append(doc)
+        data.setdefault("docs", []).append(doc)
         return f"doc {name} published, version 1"
 
     same = doc.get("hash") == content_hash
@@ -431,44 +422,44 @@ def _slug(path: str) -> str:
     return "-".join("".join(c if c.isascii() and c.isalnum() else " " for c in stem).split())
 
 
-def doc_mark(data: CommentedMap, name: str, state: str) -> str:
+def doc_mark(data: Data, name: str, state: str) -> str:
     _open(data)
     doc = _find(data, "docs", name)
     _mark(doc, state)
     return f"doc {name} version {doc['version']} is {state}"
 
 
-def _mark(doc: CommentedMap, state: str) -> None:
+def _mark(doc: Data, state: str) -> None:
     doc["state"] = state
     if state == w.APPROVED:
         doc["approved"] = doc["version"]
     elif doc.get("approved") == doc["version"]:
-        drop(doc, "approved")
+        doc.pop("approved", None)
 
 
-def doc_remove(data: CommentedMap, name: str) -> str:
+def doc_remove(data: Data, name: str) -> str:
     _open(data)
     _remove(data, "docs", name)
     return f"doc {name} removed from the record. The file is still there"
 
 
-def log(data: CommentedMap, text: str) -> str:
+def log(data: Data, text: str) -> str:
     _open(data)
-    _section(data, "updates").append(inline({"at": now(), "text": text}))
+    data.setdefault("updates", []).append({"at": now(), "text": text})
     return "update added"
 
 
 # --- Finishing ---------------------------------------------------------------------------------------------------
 
 
-def finish(data: CommentedMap) -> str:
+def finish(data: Data) -> str:
     _open(data)
     data["finished"] = now()
     return f"delivery {data['delivery']} is finished"
 
 
-def reopen(data: CommentedMap) -> str:
+def reopen(data: Data) -> str:
     if "finished" not in data:
         raise Refused("this delivery isn't finished")
-    drop(data, "finished")
+    data.pop("finished", None)
     return f"delivery {data['delivery']} is open again"

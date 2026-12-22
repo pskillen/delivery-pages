@@ -5,6 +5,7 @@ in with one rename. A reader sees the old file or the new one, never a part. The
 the record because that is the one folder a sandboxed agent is sure to be able to write.
 """
 
+import copy
 import errno
 import fcntl
 import os
@@ -15,8 +16,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
-
-from ruamel.yaml.comments import CommentedMap
+from typing import Any
 
 from . import yamltext
 from .model import Delivery
@@ -24,7 +24,8 @@ from .rules import problems
 
 LOCK_WAIT_SECONDS = 20.0
 
-Change = Callable[[CommentedMap], str]
+Data = dict[str, Any]
+Change = Callable[[Data], str]
 
 
 class Refused(Exception):
@@ -37,7 +38,7 @@ def now() -> str:
 
 def read(path: Path) -> Delivery:
     """The record at `path`, which must be valid. Takes no lock: a swap can't be seen half done."""
-    return Delivery.load(yamltext.plain(_checked(path, _read_text(path))))
+    return Delivery.load(_checked(path, _read_text(path)))
 
 
 def update(path: Path, change: Change) -> str:
@@ -46,18 +47,24 @@ def update(path: Path, change: Change) -> str:
     with _writing(path):
         text = _read_text(path)
         data = _checked(path, text)
-        before = yamltext.plain(data)
-        with yamltext.keeping_comments(data):
-            said = change(data)
-        if yamltext.plain(data) == before:
+        before = copy.deepcopy(data)
+        said = change(data)
+        if data == before:
             return said
         data["updated"] = now()
         _refuse_problems(data)
-        _swap(path, data, text)
+        try:
+            new = yamltext.edit(text, data)
+        except yamltext.CannotEdit as error:
+            raise Refused(
+                f"{path} is laid out in a way this change can't be made in: {error}. Nothing was written. "
+                f"Give each field and comment a line of its own there, or make the change by hand"
+            ) from error
+        _swap(path, new, text)
     return said
 
 
-def create(path: Path, data: CommentedMap) -> None:
+def create(path: Path, data: Data) -> None:
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
     except OSError as error:
@@ -66,7 +73,7 @@ def create(path: Path, data: CommentedMap) -> None:
         if path.exists():
             raise Refused(f"{path} already exists. Use it, or choose another name")
         _refuse_problems(data)
-        _swap(path, data, None)
+        _swap(path, yamltext.dump(data), None)
 
 
 def _read_text(path: Path) -> str:
@@ -78,18 +85,18 @@ def _read_text(path: Path) -> str:
         raise Refused(f"can't read {path}: {error.strerror}") from error
 
 
-def _checked(path: Path, text: str) -> CommentedMap:
+def _checked(path: Path, text: str) -> Data:
     try:
         data = yamltext.parse(text)
     except yamltext.Unreadable as error:
         raise Refused(f"{path} can't be read as a record. {error}") from error
-    if wrong := problems(yamltext.plain(data)):
+    if wrong := problems(data):
         raise Refused("\n".join([f"{path} is already broken. Edit it by hand, then run `delivery check`:", *wrong]))
     return data
 
 
-def _refuse_problems(data: CommentedMap) -> None:
-    if wrong := problems(yamltext.plain(data)):
+def _refuse_problems(data: Data) -> None:
+    if wrong := problems(data):
         raise Refused("\n".join(wrong))
 
 
@@ -124,13 +131,10 @@ def _wait_for(handle: int, path: Path) -> None:
             time.sleep(0.02)
 
 
-def _swap(path: Path, data: CommentedMap, old: str | None) -> None:
-    text = yamltext.dump(data, old or "")
-    if yamltext.plain(yamltext.parse(text)) != yamltext.plain(data):
-        raise Refused("the new record wouldn't read back the same, so it wasn't written. Please report this")
+def _swap(path: Path, text: str, old: str | None) -> None:
     handle, name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     try:
-        with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as file:
+        with os.fdopen(handle, "w", encoding="utf-8", newline="") as file:
             os.fchmod(file.fileno(), mode_for(path))
             file.write(text)
             file.flush()
