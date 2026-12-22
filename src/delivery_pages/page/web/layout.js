@@ -3,7 +3,7 @@
 
 const LIVE = ["needs-you", "blocked", "active"];
 const SETTLED = ["done", "parked", "dropped"];
-export const MOST_DONE = 3; // More finished steps than this, in a phase that isn't finished, fold into one box.
+const MOST_DONE = 3; // More finished steps than this, in a phase that isn't finished, fold into one box.
 
 export const stepsIn = (delivery, phase) => delivery.steps.filter((step) => step.phase === phase.id);
 
@@ -11,6 +11,12 @@ export const stepsIn = (delivery, phase) => delivery.steps.filter((step) => step
 export function startsOpen(phase, steps) {
   if (LIVE.includes(phase.status)) return true;
   return steps.some((s) => SETTLED.includes(s.status)) && steps.some((s) => !SETTLED.includes(s.status));
+}
+
+/** Whether a phase's finished steps fold into one box, unless the reader has opened them. */
+export function foldsDone(steps) {
+  const done = steps.filter((s) => s.status === "done").length;
+  return done > MOST_DONE && done < steps.length;
 }
 
 /**
@@ -42,7 +48,7 @@ function showPhase(phase, steps, opened, columns) {
 
   const done = steps.filter((s) => s.status === "done").map((s) => s.id);
   const fold = `${phase.id}:done`;
-  const folds = done.length > MOST_DONE && done.length < steps.length && !opened[fold];
+  const folds = foldsDone(steps) && !opened[fold];
   const name = (id) => (folds && done.includes(id) ? fold : id);
   const boxes = steps.filter((s) => name(s.id) === s.id).map((s) => ({ key: s.id, step: s }));
   if (folds) boxes.unshift({ key: fold, done: done.length });

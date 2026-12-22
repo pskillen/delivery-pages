@@ -265,6 +265,30 @@ def test_a_phase_on_show_stays_open_when_it_finishes(garden, tab):
     assert tab.locator(".node", has_text="Write the labels").count() == 0
 
 
+def finished_phase(count: int, *more: dict) -> dict:
+    steps = [invented.step(f"d{n}", "p", f"Dig hole {n}", "done") for n in range(count)]
+    return invented.record("holes", "Dig holes", [invented.phase("p", "Holes")], [*steps, *more])
+
+
+@pytest.mark.parametrize("leaves", [False, True])
+def test_a_finished_phase_the_reader_opened_stays_as_it_was(tmp_path, tab, leaves):
+    path = put(tmp_path, finished_phase(4))
+    with running(settings(tmp_path)) as port:
+        tab.goto(f"http://127.0.0.1:{port}/allotment/holes/")
+        tab.get_by_role("button", name="Holes").click()
+        assert tab.locator(".node", has_text="Dig hole").count() == 4
+        if leaves:
+            tab.goto(f"http://127.0.0.1:{port}/")
+        store.update(path, lambda d: changes.step_add(d, "fill", "Fill them in", "p", "research"))
+        if leaves:
+            tab.go_back()
+        tab.locator(".node", has_text="Fill them in").wait_for()
+        assert tab.locator(".node", has_text="Dig hole").count() == 4
+        tab.get_by_role("button", name="Holes fold").click()
+        tab.locator(".node", has_text="Holes").click()
+        tab.locator(".node", has_text="4 steps done").wait_for()
+
+
 def test_a_broken_record_keeps_the_last_good_page(garden, tab):
     path, address = garden
     good = path.read_text()

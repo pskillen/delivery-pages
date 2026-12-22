@@ -2,7 +2,7 @@
 
 import { diagram, pill, STATUS } from "./diagram.js";
 import { h, plural, shortWhen, when } from "./dom.js";
-import { startsOpen, stepsIn } from "./layout.js";
+import { foldsDone, startsOpen, stepsIn } from "./layout.js";
 import { docRow, stepSheet } from "./sheet.js";
 
 const ASK_EVERY = 3000;
@@ -76,17 +76,21 @@ async function load() {
   if (timely() !== drawnTimely) draw();
 }
 
-/** A phase the reader can see open stays open, even if the news is that it has finished. */
+/** What the reader can see open stays open, even if the news is that a phase has finished or has another step. */
 function keepOpen() {
   if (isHome || document.hidden) return;
   for (const phase of data.phases) {
-    const steps = stepsIn(data, phase);
-    if (startsOpen(phase, steps)) {
+    if (startsOpen(phase, stepsIn(data, phase))) {
       reader.opened[phase.id] ??= true;
       reader.listed[phase.id] ??= true;
-      if (steps.filter((s) => s.status === "done").length <= 3) reader.opened[`${phase.id}:done`] ??= true;
     }
+    keepSteps(phase);
   }
+}
+
+/** In a phase that is open and shows its finished steps, they stay on show. */
+function keepSteps(phase) {
+  if (reader.opened[phase.id] && !foldsDone(stepsIn(data, phase))) reader.opened[`${phase.id}:done`] = true;
 }
 
 let lastLook = 0;
@@ -152,6 +156,8 @@ function change(what) {
 function open(key, on) {
   reader.opened[key] = on;
   if (!on) delete reader.opened[`${key}:done`]; // Opened again, it starts as it first did.
+  const phase = data.phases.find((p) => p.id === key);
+  if (on && phase) keepSteps(phase);
   remember();
   draw();
 }
