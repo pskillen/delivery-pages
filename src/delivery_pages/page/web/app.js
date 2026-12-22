@@ -112,9 +112,8 @@ function isReplaced(version) {
   if (isBusy()) return false; // An answer is on its way. The next time will do.
   const { waiting, drafts } = onThisPhone();
   const hasTyped = Object.keys(drafts).length > 0;
-  const isTyping = document.activeElement?.matches("input, textarea") || !getSelection().isCollapsed;
-  const isReading = dialog.open || (!isHome && session.isOpen());
-  const atRest = !data || !(hasTyped || isTyping || isReading); // Without data there is nothing on show yet.
+  const isBusyHere = dialog.open || (!isHome && session.isOpen()) || !getSelection().isCollapsed; // All typing is in a session.
+  const atRest = !data || !(hasTyped || isBusyHere); // Without data there is nothing on show yet.
   const loses = !isSafe() && (hasTyped || waiting.length > 0);
   const outcome = compare(version, { atRest, loses, parent: dialog.open ? dialog : document.body, whereNow });
   if (outcome === "told") {

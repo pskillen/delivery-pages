@@ -152,7 +152,7 @@ such as to a question that was withdrawn or on a finished delivery, stay with th
 
 - **Each version of the page's own scripts and styles has its own address**, `web/<version>/`, where the version is a sum of
   all those files. Every page names the ones it belongs to. So browsers and proxies may keep these files for good, and a
-  normal reload always brings the new version. Pages and data are never kept unasked.
+  normal reload brings the new version. Pages and data are never kept unasked.
 - **The server reads these files once, when it starts.** Restart it after an upgrade. It has only its own version, and answers
   404 for any other.
 - **An open page notices**, because `data.json` says which version the server has (`page`). It then reloads itself and shows the
