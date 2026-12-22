@@ -270,6 +270,20 @@ def finished_phase(count: int, *more: dict) -> dict:
     return invented.record("holes", "Dig holes", [invented.phase("p", "Holes")], [*steps, *more])
 
 
+@pytest.mark.parametrize(("count", "folds"), [(3, False), (4, True)])
+def test_more_than_three_finished_steps_fold_in_a_phase_under_way(tmp_path, tab, count, folds):
+    put(tmp_path, finished_phase(count, invented.step("fill", "p", "Fill them in", "active")))
+    with running(settings(tmp_path)) as port:
+        tab.goto(f"http://127.0.0.1:{port}/allotment/holes/")
+        tab.locator(".node", has_text="Fill them in").wait_for()
+        fold = tab.locator(".node", has_text=f"{count} steps done")
+        assert fold.count() == folds
+        assert tab.locator(".node", has_text="Dig hole").count() == (0 if folds else count)
+        if folds:
+            fold.click()
+            assert tab.locator(".node", has_text="Dig hole").count() == count
+
+
 @pytest.mark.parametrize("leaves", [False, True])
 def test_a_finished_phase_the_reader_opened_stays_as_it_was(tmp_path, tab, leaves):
     path = put(tmp_path, finished_phase(4))
