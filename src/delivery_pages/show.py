@@ -81,6 +81,8 @@ def _text_lines(d: Delivery, everything: bool) -> Iterator[str]:
 def _details(step: Step) -> Iterator[str]:
     if step.outcome:
         yield f"    outcome: {step.outcome}"
+    if step.failure:
+        yield f"    failed check: {step.failure}"
     if step.stages:
         yield "    stages: " + ", ".join(f"{name} {state}" for name, state in step.stages.items())
     for run in step.runs:
@@ -183,6 +185,8 @@ def _markdown_step(d: Delivery, step: Step) -> Iterator[str]:
     yield f"- {MARKS[step.status]} {_safe(step.title)}" + (f" ({_safe(note)})" if note else "")
     if step.outcome:
         yield f"  - {_safe(step.outcome)}"
+    if step.failure:
+        yield f"  - The check found: {_safe(step.failure)}"
     for ask in d.asks:
         if ask.step == step.id and ask.answer:
             yield f"  - {_safe(ask.text)} **{_safe(ask.answer)}**"

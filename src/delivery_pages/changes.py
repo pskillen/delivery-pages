@@ -208,7 +208,9 @@ def stage(
         _end(step, which, action)
     if agent or session:
         _credit(step, agent, session, which)
-    _set(step, outcome=outcome)
+    if action in ("pass", "fail"):
+        step.pop("failure", None)
+    _set(step, **{"failure" if action == "fail" else "outcome": outcome})
     _touch(step)
     said = {"start": "started", "done": "done", "pass": "passed", "fail": "failed"}[action]
     return f"{name}: {which.title()} {said}. The step is {status_from_stages(step['stages'])}{note}"

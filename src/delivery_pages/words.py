@@ -52,6 +52,7 @@ LIMITS = {
     ("phase", "milestone"): 40,
     ("step", "title"): 48,
     ("step", "outcome"): 140,
+    ("step", "failure"): 140,
     ("step", "blocked-by"): 100,
     ("run", "agent"): 24,
     ("ask", "text"): 140,

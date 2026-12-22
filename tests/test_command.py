@@ -81,6 +81,23 @@ def test_a_fix_is_checked_again_and_the_third_round_warns(failed, delivery):
     assert ["Stop and ask the owner" in line for line in said] == [False, False, True]
 
 
+def test_a_failure_is_kept_until_a_check_passes(built, delivery):
+    delivery.ok("stage", "layout", "check", "fail", *CHECKER, "--outcome", "Beds in the shade")
+    delivery.ok("stage", "layout", "fix", "start", *BUILDER)
+    delivery.ok("stage", "layout", "fix", "done")
+    assert (step(built).failure, step(built).outcome) == ("Beds in the shade", None)
+    assert "failed check: Beds in the shade" in delivery.ok("show", "--all")
+    assert "The check found: Beds in the shade" in delivery.ok("show", "--markdown")
+    delivery.ok("stage", "layout", "check", "fail", *CHECKER)
+    assert step(built).failure is None, "a second failure says nothing about the first"
+    delivery.ok("stage", "layout", "check", "start", *CHECKER)
+    delivery.ok("stage", "layout", "check", "fail", *CHECKER, "--outcome", "Still in the shade")
+    delivery.ok("stage", "layout", "check", "start", *CHECKER)
+    delivery.ok("stage", "layout", "check", "pass", *CHECKER)
+    assert (step(built).failure, step(built).outcome) == (None, None)
+    assert "shade" not in delivery.ok("show", "--all") + delivery.ok("show", "--markdown")
+
+
 def test_a_passed_step_can_be_reopened_by_a_fix(built, delivery):
     delivery.ok("stage", "layout", "check", "pass", *CHECKER)
     delivery.ok("stage", "layout", "fix", "start", *BUILDER)

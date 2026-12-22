@@ -133,6 +133,7 @@ FIELDS: dict[str, dict[str, Check]] = {
         "external": _match(EXTERNAL, "other-repo/other-delivery"),
         "prs": _list_of(_match(URL, "https://github.com/example/garden/pull/12, the whole address")),
         "outcome": _text,
+        "failure": _text,
         "changed": _time,
     },
     "run": {
@@ -289,6 +290,12 @@ def finish_needs_a_check(data: Data) -> Iterator[str]:
             )
         if "fix" in stages and stages["build"] != w.DONE:
             yield f"step {name}: Fix comes after Build is done. Set `build: done` or remove `fix`"
+
+
+def a_pass_ends_the_failure(data: Data) -> Iterator[str]:
+    for step in _items(data, "steps"):
+        if "failure" in step and ("stages" not in step or step["stages"]["check"] == w.DONE):
+            yield f"step {step['id']}: `failure` is what the last check found, until one passes. Remove it"
 
 
 def stages_have_runs(data: Data) -> Iterator[str]:
@@ -483,6 +490,7 @@ RULES: tuple[Callable[[Data], Iterator[str]], ...] = (
     stages_only_on_builds,
     stages_in_order,
     finish_needs_a_check,
+    a_pass_ends_the_failure,
     stages_have_runs,
     runs_fit_the_step,
     checker_is_independent,

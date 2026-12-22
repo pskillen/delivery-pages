@@ -111,11 +111,12 @@ def test_a_long_chain_is_no_loop(garden):
 @pytest.mark.parametrize(("kind", "field"), w.LIMITS)
 def test_every_limited_text(garden, kind, field):
     step(garden, "survey").update({"status": "blocked", "blocked-by": "Rain", "outcome": "Clay"})
+    step(garden, "layout")["failure"] = "Shade"
     garden["asks"].append({"id": "old", "step": "pick", "text": "Old?", "state": "answered", "answer": "Yes"})
     item = {
         "delivery": garden,
         "phase": garden["phases"][1],
-        "step": step(garden, "survey"),
+        "step": step(garden, "layout" if field == "failure" else "survey"),
         "run": step(garden, "layout")["runs"][0],
         "ask": garden["asks"][1],
         "doc": garden["docs"][0],
@@ -179,6 +180,7 @@ def change(data, path, value):
         ("steps.2.runs.0.did", ["build", "research"], "a build step can't have done research"),
         ("steps.2.prs", ["#12"], "the whole address"),
         ("steps.0.stages", {"build": "todo", "check": "todo"}, "only build steps have stages"),
+        ("steps.0.failure", "Shade", "what the last check found, until one passes"),
         ("steps.0.external", "shed/roof", "only an external step has `external`"),
         ("steps.0.kind", "external", "say which delivery owns it"),
         ("steps.1.status", "active", "an owner step can't be active"),
@@ -202,6 +204,13 @@ def change(data, path, value):
 def test_other_problems(garden, path, value, says):
     change(garden, path, value)
     assert any(says in p for p in problems(garden)), problems(garden)
+
+
+def test_a_passed_step_has_no_failure(garden):
+    step(garden, "layout")["failure"] = "Shade"
+    assert problems(garden) == []
+    step(garden, "layout")["stages"]["check"] = "done"
+    assert "until one passes. Remove it" in only_problem(garden)
 
 
 def test_two_runs_in_one_session(garden):

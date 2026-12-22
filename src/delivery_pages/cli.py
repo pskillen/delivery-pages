@@ -237,7 +237,7 @@ def _parser() -> argparse.ArgumentParser:
     p.add_argument("which", metavar="stage", choices=w.STAGES, help=", ".join(w.STAGES))
     p.add_argument("action", choices=("start", "done", "pass", "fail"), help="start, done, pass or fail")
     _add_run(p)
-    p.add_argument("--outcome", help="what came of the step, in a sentence")
+    p.add_argument("--outcome", help="what came of the step, in a sentence. With fail: what the check found")
 
     _ask_arguments(top)
     _doc_arguments(_Commands(top.add("doc", "publish, mark or remove a document"), "document commands"))

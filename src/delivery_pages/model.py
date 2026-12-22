@@ -46,6 +46,7 @@ class Step(_Item):
     blocked_by: str | None = None
     external: str | None = None
     outcome: str | None = None
+    failure: str | None = None
     changed: str | None = None
 
     @property

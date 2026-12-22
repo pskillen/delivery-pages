@@ -73,6 +73,7 @@ read as local time.
 | `runs` | Who worked on it: `agent` (24), `session`, and what they `did` |
 | `prs` | Whole addresses of pull requests |
 | `outcome` (140) | What came of it |
+| `failure` (140) | Build steps only: what the last failed check found. Gone once a check passes |
 | `changed` | When its status or a stage last changed |
 
 **Ask:** **`id`**, **`step`**, **`text`** (140), **`state`** (`open`, `answered`, `withdrawn`), `recommend` (100), `why`

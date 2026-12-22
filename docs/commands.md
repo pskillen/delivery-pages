@@ -66,7 +66,7 @@ Only `build` steps have stages: Plan, Build, Check, and Fix when a check fails.
 | `delivery stage <step> build done` | Also for `plan` and `fix` |
 | `delivery stage <step> check start` | Optional, but it shows that a checker is at work |
 | `delivery stage <step> check pass` | Finishes the step. Needs `--agent` and `--session` |
-| `delivery stage <step> check fail` | Needs `--agent` and `--session`. Then start Fix, or check again if the finding was wrong |
+| `delivery stage <step> check fail` | Needs `--agent` and `--session`. Its `--outcome` says what the check found, and is kept apart from the step's own outcome until a check passes. Then start Fix, or check again if the finding was wrong |
 | `delivery stage <step> fix start` | Counts a fix round and sends Check back to to-do. From the third round it prints a warning to stop and ask the owner |
 
 - The session that checks must not have built or fixed the step. Use each agent's real session id, or a name of its own.
