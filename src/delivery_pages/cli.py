@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 
 from . import changes, find, show, store
 from . import words as w
+from .rules import ID
 from .store import Change, Refused
 
 GUIDE = """\
@@ -79,6 +80,10 @@ def _edit(args: argparse.Namespace) -> str:
 
 
 def _new(args: argparse.Namespace) -> str:
+    if not ID.fullmatch(args.slug):
+        raise Refused(
+            f"the slug can't be {args.slug!r}. Use small letters, digits and single hyphens, such as herb-garden"
+        )
     cwd = Path.cwd()
     if args.dir:
         folder = cwd / Path(args.dir).expanduser()

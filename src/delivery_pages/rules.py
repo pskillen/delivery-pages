@@ -412,7 +412,7 @@ def _loop(waits: dict[str, list[str]]) -> list[str] | None:
 
 
 def texts_are_short(data: Data) -> Iterator[str]:
-    items = [("delivery", data, "delivery")]
+    items = [("delivery", data, "record")]
     for section, kind in SECTIONS.items():
         items += [(kind, i, _where(kind, i, n, "")) for n, i in enumerate(_items(data, section), 1)]
     for step in _items(data, "steps"):
@@ -501,4 +501,4 @@ RULES: tuple[Callable[[Data], Iterator[str]], ...] = (
 
 def problems(data: Any) -> list[str]:
     """Everything wrong with a record, as plain data. Empty when it is valid."""
-    return list(_shape("delivery", data, "delivery")) or [p for rule in RULES for p in rule(data)]
+    return list(_shape("delivery", data, "record")) or [p for rule in RULES for p in rule(data)]

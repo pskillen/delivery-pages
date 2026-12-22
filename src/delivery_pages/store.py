@@ -65,6 +65,7 @@ def update(path: Path, change: Change) -> str:
 
 
 def create(path: Path, data: Data) -> None:
+    _refuse_problems(data)  # Before anything is made on disk.
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
     except OSError as error:
@@ -72,7 +73,6 @@ def create(path: Path, data: Data) -> None:
     with _writing(path):
         if path.exists():
             raise Refused(f"{path} already exists. Use it, or choose another name")
-        _refuse_problems(data)
         _swap(path, yamltext.dump(data), None)
 
 

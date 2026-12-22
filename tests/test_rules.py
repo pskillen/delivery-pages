@@ -154,7 +154,7 @@ def change(data, path, value):
 @pytest.mark.parametrize(
     ("path", "value", "says"),
     [
-        ("title", None, "delivery: `title` is missing"),
+        ("title", None, "record: `title` is missing"),
         ("title", 2030, "must be text, not 2030. Put it in quotes"),
         ("title", "Two\nlines", "must be a single line"),
         ("title", " ", "is empty"),

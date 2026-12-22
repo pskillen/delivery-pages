@@ -64,9 +64,18 @@ def test_new_never_replaces_or_nests(record, repo, delivery, monkeypatch):
     assert not (record.parent / "deep").exists()
 
 
-def test_a_refused_new_leaves_no_record(repo, delivery):
-    assert "can't be 'Pond!'" in delivery.refused("new", "Pond!", "--title", "Dig a pond")
-    assert not list(repo.glob("tmp/*/delivery.yaml"))
+@pytest.mark.parametrize("slug", ["Pond!", "../evil", "a/b", "/evil", ".", "..", "", "Bad Slug", "pond\n"])
+def test_a_bad_slug_makes_nothing(repo, delivery, slug):
+    before = sorted(repo.parent.rglob("*"))
+    assert delivery.refused("new", slug, "--title", "Dig a pond").startswith("delivery: the slug can't be")
+    assert sorted(repo.parent.rglob("*")) == before
+
+
+def test_a_bad_title_makes_nothing(repo, delivery):
+    before = sorted(repo.parent.rglob("*"))
+    assert "delivery: record: `title` is 61" in delivery.refused("new", "pond", "--title", "x" * 61)
+    assert "can't be 'a b'" in delivery.refused("new", "pond", "--title", "Dig", "--repo", "a b")
+    assert sorted(repo.parent.rglob("*")) == before
 
 
 @pytest.mark.parametrize("how", ["file", "variable"])
