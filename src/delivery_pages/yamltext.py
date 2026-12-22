@@ -53,6 +53,8 @@ def _read(text: str) -> tuple[MappingNode, dict[str, Any]]:
         root = yaml.compose(text)
         _refuse_shared_parts(root)
         data = yaml.load(text)
+    except Unreadable:
+        raise
     except MarkedYAMLError as error:
         mark = error.problem_mark or error.context_mark
         line = f"line {mark.line + 1}: " if mark else ""
