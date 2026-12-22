@@ -801,6 +801,10 @@ def test_a_finished_delivery_says_whether_its_folder_can_go(tmp_path, tab):
             tab.wait_for_timeout(50)
         tab.reload()
         tab.get_by_text("Kept. This page and its documents stay when its folder goes.").wait_for()
+        write(path, "late.md", "# Late")
+        tab.wait_for_timeout(1100)
+        tab.reload()
+        tab.get_by_text("for now: the last changes haven't been copied yet.").wait_for()
     shutil.rmtree(path.parent)
     with running(given) as port:
         tab.goto(f"http://127.0.0.1:{port}/allotment/herb-garden/")

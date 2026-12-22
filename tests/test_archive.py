@@ -40,6 +40,12 @@ def data(client):
     return client.get(f"{GARDEN}/data.json").json()
 
 
+def is_kept(client):
+    """Whether the page says so, just like that."""
+    kept = data(client)["kept"]
+    return kept["current"] and not kept["trouble"] and not kept["left_out"]
+
+
 def write(record, path, content="x"):
     file = record.parent / path
     file.parent.mkdir(parents=True, exist_ok=True)
@@ -58,8 +64,14 @@ def finish(record, at="2030-05-01T12:00:00+00:00"):
 
 
 @pytest.fixture
-def garden(tmp_path):
+def garden(tmp_path, monkeypatch):
     """Finished, with two versions of its plan."""
+    with monkeypatch.context() as patch:
+        patch.setattr(changes, "now", lambda: "2030-04-30T10:00Z")
+        return finished_garden(tmp_path)
+
+
+def finished_garden(tmp_path):
     record = put(tmp_path, invented.settled())
     write(record, "docs/plan.md", "# Plan\n\n![Bed](../shots/bed.png) [soil](../reports/soil.md)")
     write(record, "shots/bed.png", "first")
@@ -141,7 +153,6 @@ def until(true):
 
 
 def test_a_folder_that_is_being_cleared_takes_nothing_with_it(garden, tmp_path, monkeypatch):
-    monkeypatch.setattr(archive, "LOOK_CLOSELY_EVERY", 1)
     client = start(tmp_path)
     look(client)
     for path in ("docs/plan.md", "shots/bed.png", "reports/soil.md"):
@@ -153,16 +164,59 @@ def test_a_folder_that_is_being_cleared_takes_nothing_with_it(garden, tmp_path, 
         assert part in client.get(f"{GARDEN}{address}").text, address
 
 
-def test_later_changes_are_kept_too(garden, tmp_path, monkeypatch):
+@pytest.mark.parametrize("path", ["reports/late.md", "late.md", "reports/soil.md", "reports/look.css", "docs/plan.md"])
+def test_a_later_change_is_noticed_at_once_and_kept_soon(garden, tmp_path, path):
     client = start(tmp_path)
     look(client)
-    write(garden, "reports/late.md", "# Late")
+    assert is_kept(client)
+    write(garden, path, "a later text")
+    assert not is_kept(client)
     look(client)
-    kept = tmp_path / "state/archive/allotment/herb-garden"
-    assert not (kept / "reports/late.md").exists()  # Files are looked at only now and then,
-    monkeypatch.setattr(archive, "LOOK_CLOSELY_EVERY", 1)
+    assert is_kept(client)
+    assert (tmp_path / "state/archive/allotment/herb-garden" / path).read_text() == "a later text"
+
+
+def test_finished_again_within_the_same_minute(garden, tmp_path):
+    """The record gives the time of a finish to the minute."""
+    client = start(tmp_path)
     look(client)
-    assert (kept / "reports/late.md").exists()
+    assert is_kept(client)
+    store.update(garden, changes.reopen)
+    write(garden, "docs/plan.md", "# Plan four")
+    publish(garden, "docs/plan.md")
+    finish(garden)
+    assert not is_kept(client)
+    look(client)
+    assert is_kept(client)
+    shutil.rmtree(garden.parent)
+    assert "Plan four" in client.get(f"{GARDEN}/docs/plan").text
+    assert "soil" in client.get(f"{GARDEN}/docs/plan/v3").text
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read everything")
+@pytest.mark.parametrize("mode", [0, 0o400])
+@pytest.mark.parametrize("path", [".versions", ".versions/plan", ".versions/plan/2", "docs", "reports"])
+def test_a_folder_that_cannot_be_read_is_trouble(garden, tmp_path, path, mode):
+    folder = garden.parent / path
+    folder.chmod(mode)
+    try:
+        client = start(tmp_path)
+        look(client)
+        assert not is_kept(client)
+        assert "can't be copied: Permission denied" in data(client)["kept"]["trouble"]
+        assert client.get(f"{GARDEN}/files.json").status_code == 200
+    finally:
+        folder.chmod(0o755)
+    look(client)
+    assert is_kept(client)
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root can read everything")
+def test_a_file_that_cannot_be_read_is_trouble(garden, tmp_path):
+    (garden.parent / ".versions/plan/2/files/docs/plan.md").chmod(0)
+    client = start(tmp_path)
+    look(client)
+    assert "Permission denied" in data(client)["kept"]["trouble"]
 
 
 def test_finished_again(garden, tmp_path):
@@ -208,6 +262,35 @@ def test_a_full_archive_keeps_what_it_has_and_says_so(garden, tmp_path, monkeypa
     roomy = start(tmp_path, archive_limit=5)
     look(roomy)
     assert roomy.get("/allotment/pond/data.json").json()["kept"]["trouble"] is None
+
+
+def test_a_full_archive_says_so_for_other_files_too(garden, tmp_path):
+    for n in range(3):
+        write(garden, f"notes/{n}.md", "x" * 400_000)
+    client = start(tmp_path, archive_limit=1)
+    look(client)
+    assert data(client)["kept"]["trouble"] == "the archive has reached its limit of 1 MB"
+    assert not data(client)["kept"]["current"]
+    for n in range(3):
+        (garden.parent / f"notes/{n}.md").write_text("smaller")
+    look(client)
+    assert is_kept(client)
+
+
+def test_a_published_mock_up_is_kept_whole(garden, tmp_path, monkeypatch):
+    """Its parts don't count as other files, which have a limit."""
+    monkeypatch.setattr(archive, "OTHERS_LIMIT", 500)
+    monkeypatch.setattr("delivery_pages.versions.LARGEST_PART", 500)
+    write(garden, "mock/page.html", '<link rel="stylesheet" href="look.css"><h1>Mock</h1>')
+    write(garden, "mock/look.css", "h1 { color: red }" + " " * 600)
+    garden.write_text(garden.read_text().replace("docs/beds.md", "mock/page.html"))
+    client = start(tmp_path)
+    look(client)
+    assert is_kept(client)
+    before = client.get(f"{GARDEN}/docs/beds?frame").text
+    assert "data:text/css" in before
+    shutil.rmtree(garden.parent)
+    assert client.get(f"{GARDEN}/docs/beds?frame").text == before
 
 
 def test_other_files_have_a_limit_of_their_own(garden, tmp_path, monkeypatch):
@@ -317,6 +400,116 @@ def test_leftovers_of_a_server_that_was_killed_are_cleared(tmp_path):
         os.utime(place / name, (1, 1) if name != ".new-young" else None)
     start(tmp_path)
     assert sorted(p.name for p in place.iterdir()) == [".new-young", "allotment"]
+
+
+# --- A name used again ---------------------------------------------------------------------------------------------
+
+
+def another(tmp_path, monkeypatch, garden, day, **more):
+    """A new delivery with the same name, where the folder of the old one used to be."""
+    shutil.rmtree(garden.parent)
+    new = put(tmp_path, invented.settled() | {"title": "Plant it again"} | more)
+    write(new, "docs/plan.md", "# Another plan")
+    monkeypatch.setattr(changes, "now", lambda: f"2030-05-{day}T10:00Z")
+    publish(new, "docs/plan.md")
+    return new
+
+
+def test_another_delivery_with_the_name_of_a_finished_one(garden, tmp_path, monkeypatch):
+    client = start(tmp_path)
+    look(client)
+    new = another(tmp_path, monkeypatch, garden, "02")
+    look(client)
+    earlier = f"{GARDEN}.2030-05-01"
+
+    def both_are_there(client):
+        assert data(client)["title"] == "Plant it again"
+        assert "Another plan" in client.get(f"{GARDEN}/docs/plan").text
+        old = client.get(f"{earlier}/data.json").json()
+        assert (old["title"], old["archived"], old["delivery"]) == (
+            "Plant a herb garden", True, "herb-garden.2030-05-01"
+        )  # fmt: skip
+        for address, part in ADDRESSES.items():
+            answer = client.get(f"{earlier}{address}")
+            assert (answer.status_code, part in answer.text) == (200, True), address
+        listed = [d["delivery"] for d in client.get("/data.json").json()["deliveries"]]
+        assert listed == ["herb-garden", "herb-garden.2030-05-01"]
+
+    both_are_there(client)  # Even before the new one is finished.
+    finish(new, "2030-05-01T23:00:00+00:00")
+    look(client)
+    assert is_kept(client)
+    both_are_there(client)
+    third = another(tmp_path, monkeypatch, new, "03", title="And again")
+    finish(third, "2030-07-01T12:00:00+00:00")
+    client = start(tmp_path)
+    look(client)
+    shutil.rmtree(third.parent)
+    client = start(tmp_path)
+    titles = {d["delivery"]: d["title"] for d in client.get("/data.json").json()["deliveries"]}
+    assert titles == {
+        "herb-garden": "And again",
+        "herb-garden.2030-05-01": "Plant a herb garden",
+        "herb-garden.2030-05-01.2": "Plant it again",
+    }
+
+
+def test_a_delivery_that_is_opened_again_keeps_one_copy(garden, tmp_path):
+    """However much of it has changed when the server looks again."""
+    copies = tmp_path / "state/archive/allotment"
+    client = start(tmp_path)
+    look(client)
+    for n in range(3):
+        store.update(garden, changes.reopen)
+        store.update(garden, lambda d: d.update(title="Another title"))
+        look(client)
+        write(garden, "docs/plan.md", f"# Plan {n}")
+        publish(garden, "docs/plan.md")
+        assert cli.main(["doc", "remove", "beds" if n == 0 else "plan", "--record", str(garden)]) in (0, None)
+        write(garden, "docs/more.md", f"# More {n}")
+        cli.main(["doc", "publish", "docs/more.md", "--step", "layout", "--kind", "plan", "--record", str(garden)])
+        cli.main(["doc", "publish", "docs/plan.md", "--step", "layout", "--kind", "plan", "--record", str(garden)])
+        finish(garden, f"2030-06-0{n + 1}T12:00:00+00:00")
+        look(client if n else start(tmp_path))
+        assert [p.name for p in copies.iterdir()] == ["herb-garden"]
+        assert is_kept(client)
+
+
+def test_a_copy_with_versions_that_the_folder_has_lost_stays(garden, tmp_path):
+    client = start(tmp_path)
+    look(client)
+    store.update(garden, changes.reopen)
+    shutil.rmtree(garden.parent / ".versions/plan/2")
+    finish(garden, "2030-06-01T12:00:00+00:00")
+    look(client)
+    assert is_kept(client)
+    assert client.get(f"{GARDEN}/docs/plan/v2").status_code == 404
+    assert client.get(f"{GARDEN}.2030-05-01/docs/plan/v2").status_code == 200
+
+
+UPDATES = [{"at": "2030-04-01T09:30Z", "text": "Digging"}, {"at": "2030-04-02T09:30Z", "text": "Sowing"}]
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "same"),
+    [
+        ({}, {}, True),
+        ({}, {"title": "Another"}, False),
+        ({"updates": UPDATES}, {"updates": UPDATES, "title": "Another"}, True),
+        ({"updates": UPDATES}, {"updates": [*UPDATES[1:], {"at": "2030-04-03T09:30Z", "text": "Rain"}]}, True),
+        ({"updates": UPDATES}, {}, False),
+        ({"updates": UPDATES}, {"updates": [{"at": "2031-04-01T09:30Z", "text": "Digging"}]}, False),
+    ],
+)
+def test_whether_two_records_are_of_one_delivery(tmp_path, before, after, same):
+    record = put(tmp_path, invented.settled() | {"finished": "2030-05-01T12:00Z"} | before)
+    client = start(tmp_path)
+    look(client)
+    shutil.rmtree(record.parent)
+    put(tmp_path, invented.settled() | {"finished": "2030-05-02T12:00Z"} | after)
+    look(client)
+    names = sorted(p.name for p in (tmp_path / "state/archive/allotment").iterdir())
+    assert names == (["herb-garden"] if same else ["herb-garden", "herb-garden.2030-05-01"])
 
 
 # --- Old addresses ---------------------------------------------------------------------------------------------------

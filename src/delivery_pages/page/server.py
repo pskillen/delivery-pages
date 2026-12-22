@@ -8,7 +8,6 @@ import logging
 import re
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
-from dataclasses import asdict
 from importlib.resources import files
 from pathlib import Path
 from typing import Any
@@ -131,8 +130,9 @@ def create(settings: Settings, cwd: Path) -> FastAPI:
     @app.get("/{repo}/{slug}/data.json")
     def delivery_data(repo: str, slug: str, request: Request) -> Response:
         before = looked.before(f"{repo}/{slug}")
-        kept = asdict(archive.about(repo, slug))
-        return as_json(request, view.delivery(entries(repo, slug), records.named, before, settings.quiet_hours, kept))
+        found = entries(repo, slug)
+        kept = archive.told(found[0]) if found[0].delivery.finished else None
+        return as_json(request, view.delivery(found, records.named, before, settings.quiet_hours, kept))
 
     @app.post("/{repo}/{slug}/looked", status_code=204)
     def look(repo: str, slug: str, request: Request) -> None:

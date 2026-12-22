@@ -57,10 +57,11 @@ def private(path: str) -> bool:
 
     It may be the file that is called so, or a folder it lies in.
     """
-    parts = PurePosixPath(path.lower()).parts
+    path = path.lower()
+    parts = [part for part in path.split("/") if part not in ("", ".")]
     if any(part.startswith(".") for part in parts):
         return True
-    return path.lower().endswith(PLAIN) and any(SECRET.search(part) for part in parts)
+    return path.endswith(PLAIN) and any(SECRET.search(part) for part in parts)
 
 
 def inside(root: Path, path: str) -> Path | None:
@@ -102,11 +103,16 @@ def opened(real: Path) -> BinaryIO:
 def is_checkout(folder: Path) -> bool:
     """Whether `folder` is a clone or a worktree. Some tools leave an empty `.git` folder behind, which is neither."""
     git = folder / ".git"
-    return git.is_file() or (git / "HEAD").exists() or any((folder / name).is_dir() for name in (".hg", ".svn", ".jj"))
+    # Not with `Path`, which may fail on a folder that can't be read.
+    return (
+        os.path.isfile(git)
+        or os.path.exists(git / "HEAD")
+        or any(os.path.isdir(folder / name) for name in (".hg", ".svn", ".jj"))
+    )
 
 
 def _is_code(folder: Path) -> bool:
-    return bool(CODE.fullmatch(folder.name.lower())) or (folder / "pyvenv.cfg").exists() or is_checkout(folder)
+    return bool(CODE.fullmatch(folder.name.lower())) or os.path.exists(folder / "pyvenv.cfg") or is_checkout(folder)
 
 
 def in_code(root: Path, path: str, real: Path) -> bool:
@@ -131,23 +137,35 @@ def open_to_readers(root: Path, path: str, kinds: Iterable[str] = SHOWN) -> Path
         return None
 
 
-def listing(root: Path) -> list[str]:
-    """Every file that `open_to_readers` lets through, except the record itself, without following links to folders."""
+def fail(error: OSError) -> None:
+    """For `os.walk`, which otherwise passes over a folder that it can't read. One that has just gone is no trouble."""
+    if not isinstance(error, FileNotFoundError):
+        raise error
+
+
+def listing(root: Path, kinds: tuple[str, ...] = SHOWN, whole: bool = False) -> list[str]:
+    """Every file that `open_to_readers` lets through, except the record itself, without following links to folders.
+
+    With `whole`, it fails if there is a folder that it can't read, and it lists them however many there are.
+    """
     found: list[str] = []
     if is_checkout(root):
         return found
-    for folder, folders, names in os.walk(root):
+    for folder, folders, names in os.walk(str(root), onerror=fail if whole else None):
+        if whole and not os.access(folder, os.X_OK) and os.path.exists(folder):
+            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), folder)
         folders[:] = sorted(f for f in folders if not f.startswith(".") and not _is_code(Path(folder, f)))
+        below = os.path.relpath(folder, root)
         for name in sorted(names):
-            path = os.path.relpath(os.path.join(folder, name), root)
-            if not name.lower().endswith(SHOWN) or private(path) or path == RECORD_NAME:
+            path = name if below == "." else f"{below}/{name}"
+            if not name.lower().endswith(kinds) or private(path) or path == RECORD_NAME:
                 continue
             full = os.path.join(folder, name)
-            if os.path.isfile(full) and (not os.path.islink(full) or open_to_readers(root, path)):
+            if os.path.isfile(full) and (not os.path.islink(full) or open_to_readers(root, path, kinds)):
                 found.append(path)
-        if len(found) >= MOST_FILES:
-            break
-    return found[:MOST_FILES]
+        if len(found) >= MOST_FILES and not whole:
+            return found[:MOST_FILES]
+    return found
 
 
 # --- Links ---------------------------------------------------------------------------------------------------------

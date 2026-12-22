@@ -77,6 +77,13 @@ def checked_pattern(pattern: str, base: Path) -> str:
     return str(path if path.name == RECORD_NAME else path / RECORD_NAME)
 
 
+def _marked(entry: Entry, archived: bool) -> Entry:
+    """A copy goes by the name of its folder, which isn't that in its record if it had to make room for another."""
+    if archived and entry.delivery:
+        return replace(entry, archived=True, delivery=replace(entry.delivery, delivery=entry.path.parent.name))
+    return replace(entry, archived=archived)
+
+
 def _claiming(entries: Iterable[Entry], repo: str, slug: str) -> Entry | None:
     return next((e for e in entries if not e.delivery and e.claims in ((repo, slug), (None, slug))), None)
 
@@ -148,7 +155,7 @@ class Records:
                 given = (path, before, path in copies, finished)
                 threading.Thread(target=self._read_aside, args=given, daemon=True).start()
             else:
-                self._entries[path] = replace(self._read(path, before), archived=path in copies)
+                self._entries[path] = _marked(self._read(path, before), path in copies)
 
     @staticmethod
     def _is_long(path: Path, before: Entry | None) -> bool:
@@ -161,7 +168,7 @@ class Records:
 
     def _read_aside(self, path: Path, before: Entry | None, archived: bool, finished: threading.Event) -> None:
         with self._one_aside:
-            entry = replace(self._read(path, before), archived=archived)
+            entry = _marked(self._read(path, before), archived)
         with self._lock:
             self._entries[path] = entry  # If the file has gone since, the next look drops it.
             del self._aside[path]

@@ -94,7 +94,7 @@ def delivery(
         "problems": entry.problems,
         "others": len(entries) - 1,
         "archived": entry.archived,
-        "kept": kept | {"current": kept["finished"] == d.finished} if kept and d.finished else None,
+        "kept": kept,
     }
 
 

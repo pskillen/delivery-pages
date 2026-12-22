@@ -5,6 +5,7 @@ show the other. Nothing here is ever deleted to make room. A full archive refuse
 """
 
 import errno
+import hashlib
 import json
 import logging
 import os
@@ -13,20 +14,23 @@ import tempfile
 import threading
 import time
 from collections.abc import Iterable, Iterator
-from contextlib import nullcontext, suppress
-from dataclasses import dataclass, replace
+from contextlib import suppress
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import BinaryIO
+from typing import Any, BinaryIO
 
-from .. import files, versions
+from .. import files, store, versions
+from ..model import Delivery
 from ..words import RECORD_NAME
+from . import records
 from .records import Entry, Records
 from .sealed import LARGEST as LARGEST_MOCK_UP
 
 LOOK_EVERY_SECONDS = 20.0
-LOOK_CLOSELY_EVERY = 30  # Looks. Then it goes through the files even if the record hasn't changed.
+TRY_AGAIN_SECONDS = 600.0  # When there was no room for all of a delivery and it hasn't changed since.
 OTHERS_LIMIT = 100_000_000  # Bytes of files nobody published, for one delivery. The smallest go first.
+KINDS = (*files.SHOWN, *files.PARTS)
 PASSING = (".new-", ".old-")  # How the names of folders start that are on their way in or out.
 PASSED_SECONDS = 3600.0
 GONE = (errno.ENOENT, errno.ENOTDIR, errno.ELOOP, errno.EINVAL)  # Nothing there, or a link or a pipe by now.
@@ -40,16 +44,18 @@ class Kept:
     at: str | None  # None if there is no copy.
     finished: str | None = None  # Which finish of the delivery it is a copy of.
     left_out: int = 0  # Files nobody published that were too much.
-    trouble: str | None = None  # Why there is no copy, or not all that was published is in it.
+    trouble: str | None = None  # Why there is no copy, or not all that should be is in it.
+    seen: str | None = None  # What the folder looked like when it was copied, see `_look`.
 
 
 class Archive:
     def __init__(self, folder: Path, limit: int):
         self.folder = folder
         self.limit = limit
-        self._seen: dict[Path, object] = {}
+        self._known: dict[tuple[str, str], object] = {}  # The records that are of the same delivery as the copy there.
+        self._tried: dict[Path, tuple[str, float]] = {}  # What didn't work out for a folder that looked like this.
+        self._looks: dict[Path, tuple[float, str]] = {}
         self._trouble: dict[tuple[str, str], str] = {}
-        self._looks = 0
         for passing in (p for start in PASSING for p in folder.glob(f"{start}*")):  # From a server that was killed.
             with suppress(OSError):
                 if time.time() - passing.stat().st_mtime > PASSED_SECONDS:
@@ -68,29 +74,75 @@ class Archive:
             kept = Kept(None)
         return replace(kept, trouble=self._trouble.get((repo, slug), kept.trouble))
 
+    def told(self, entry: Entry) -> dict[str, Any]:
+        """What the page says of the copy. It is `current` if all that the page shows of the folder is in it."""
+        kept = self.about(entry.delivery.repo, entry.delivery.delivery)
+        current = False
+        if kept.at and kept.trouble is None and not entry.archived:
+            at, look = self._looks.get(entry.path, (float("-inf"), ""))
+            if time.monotonic() - at >= records.LOOK_AGAIN_SECONDS:
+                try:
+                    look = _look(entry)
+                except OSError:
+                    look = ""
+                self._looks[entry.path] = (time.monotonic(), look)
+            current = look == kept.seen
+        return {"at": kept.at, "left_out": kept.left_out, "trouble": kept.trouble, "current": current}
+
     def keep_all(self, entries: Iterable[Entry]) -> None:
         """Copies what is finished and has changed since the last look."""
-        closely = self._looks % LOOK_CLOSELY_EVERY == 0
-        self._looks += 1
         addresses = set()
         for entry in entries:
             d = entry.delivery
-            if not d or entry.archived or (d.repo, d.delivery) in addresses:
+            if not d or entry.archived or (address := (d.repo, d.delivery)) in addresses:
                 continue
-            addresses.add((d.repo, d.delivery))  # Only the latest is shown at an address, so only that is kept.
-            if not d.finished or entry.problems:
-                continue
-            if self._seen.get(entry.path) == entry.signature and not closely:
+            addresses.add(address)  # Only the latest is shown at an address, so only that is kept.
+            if entry.problems:
                 continue
             try:
-                self._keep(entry)
-                self._trouble.pop((d.repo, d.delivery), None)
-                self._seen[entry.path] = entry.signature
+                self._make_room(entry)
+                if d.finished:
+                    self._keep_what_changed(entry)
+                self._trouble.pop(address, None)
             except OSError as error:
                 log.warning("can't keep %s: %s", entry.path.parent, error)
-                self._trouble[d.repo, d.delivery] = f"its files can't be copied: {error.strerror or error}"
+                self._trouble[address] = f"its files can't be copied: {error.strerror or error}"
 
-    def _keep(self, entry: Entry) -> None:
+    # --- One delivery ---
+
+    def _make_room(self, entry: Entry) -> None:
+        """Sets the copy at the address of `entry` aside if it is of another delivery, one that had the same name."""
+        d = entry.delivery
+        goal = self.folder / d.repo / d.delivery
+        if self._known.get((d.repo, d.delivery)) == entry.signature or not (goal / RECORD_NAME).exists():
+            return
+        if not _is_same(goal, entry):
+            self._set_aside(goal)
+        self._known[d.repo, d.delivery] = entry.signature
+
+    def _set_aside(self, goal: Path) -> None:
+        """To an address of its own, which no delivery can have, because the names of deliveries have no dots."""
+        finished = self.about(goal.parent.name, goal.name).finished or "earlier"
+        name = aside = f"{goal.name}.{finished[:10]}"
+        number = 1
+        while (goal.parent / aside).exists():
+            number += 1
+            aside = f"{name}.{number}"
+        goal.rename(goal.parent / aside)
+        log.info("another delivery is called %s now, so the copy of the earlier one is at %s", goal.name, aside)
+
+    def _keep_what_changed(self, entry: Entry) -> None:
+        look = _look(entry)
+        kept = self.about(entry.delivery.repo, entry.delivery.delivery)
+        if kept.at and kept.seen == look and not kept.trouble:
+            return
+        tried, at = self._tried.get(entry.path, ("", 0.0))
+        if kept.at and tried == look and time.monotonic() - at < TRY_AGAIN_SECONDS:
+            return
+        self._keep(entry, look)
+        self._tried[entry.path] = (look, time.monotonic())
+
+    def _keep(self, entry: Entry, look: str) -> None:
         d, source = entry.delivery, entry.path.parent
         goal = self.folder / d.repo / d.delivery
         about = self.about(d.repo, d.delivery)
@@ -102,36 +154,113 @@ class Archive:
         try:
             copier = _Copier(source, into, self.limit - _size(self.folder) + (_size(goal) if fresh else 0))
             into.mkdir(parents=True, exist_ok=True)
-            published = [doc.path for doc in d.docs if _is_shown(source, doc.path)]
-            published += sorted(_copies(source))
+            published = _published(entry)
             for path in published:
                 copier.copy(path)
             left_out = copier.others(_others(source, set(published)))
             if fresh and (copier.vanished or not entry.path.exists()):
                 return  # It is being cleared away. The older copy has more to tell.
-            trouble = None
-            if copier.refused:
-                trouble = f"the archive has reached its limit of {self.limit // 1_000_000} MB"
-            elif not fresh:  # What the copy lacks may have been cleared away since.
+            full = f"the archive has reached its limit of {self.limit // 1_000_000} MB"
+            trouble = full if copier.refused else None
+            if (
+                not fresh and about.at and _is_being_cleared(source, goal)
+            ):  # Then what the copy lacks may have gone too.
                 left_out = max(left_out, about.left_out)
-                trouble = about.trouble if copier.vanished else None
+                trouble = trouble or about.trouble
             with files.opened(entry.path) as file:
                 text = file.read()
             if not (into / RECORD_NAME).exists() or (into / RECORD_NAME).read_bytes() != text:
                 _write(into / RECORD_NAME, text)  # Last, because a copy counts from when it has a record.
             now = datetime.now(UTC).isoformat(timespec="seconds")
-            kept = {"at": now, "finished": d.finished, "left_out": left_out, "trouble": trouble}
-            if copier.copied or fresh or about.at is None or about.trouble != trouble or about.left_out != left_out:
-                _write(into / ABOUT, json.dumps(kept).encode())
+            kept = Kept(now, d.finished, left_out, trouble, look)
+            _write(into / ABOUT, json.dumps(asdict(kept)).encode())
             if fresh:
-                old = Path(tempfile.mkdtemp(prefix=".old-", dir=self.folder))
-                goal.rename(old / "copy")
-                into.chmod(0o755)
-                into.rename(goal)
-                shutil.rmtree(old, ignore_errors=True)
+                self._replace(goal, into)
         finally:
             if fresh:
                 shutil.rmtree(into, ignore_errors=True)
+
+    def _replace(self, goal: Path, new: Path) -> None:
+        """Puts a new copy of a delivery in the place of the old, unless something published is only in the old."""
+        old = None
+        if _versions(goal) <= _versions(new):
+            old = Path(tempfile.mkdtemp(prefix=".old-", dir=self.folder))
+            goal.rename(old / "copy")
+        else:
+            self._set_aside(goal)
+        new.chmod(0o755)
+        new.rename(goal)
+        if old:
+            shutil.rmtree(old, ignore_errors=True)
+
+
+def _look(entry: Entry) -> str:
+    """Changes when a file does that the page can show. It costs little, because it opens none of them."""
+    source = entry.path.parent
+    paths = {RECORD_NAME, *_shown_docs(entry), *files.listing(source, KINDS, whole=True), *_copies(source)}
+    look = hashlib.sha256()
+    for path in sorted(paths):
+        try:
+            found = os.stat(f"{source}/{path}")
+            line = f"{path}\0{found.st_size}\0{found.st_mtime_ns}\n"
+        except FileNotFoundError:
+            line = f"{path}\0gone\n"
+        look.update(line.encode("utf-8", "surrogateescape"))
+    return look.hexdigest()
+
+
+# --- Whether two records are of one delivery ---
+
+
+def _is_same(copy: Path, entry: Entry) -> bool:
+    """Whether the copy is of the delivery that has its address now, or of an earlier one with the same name.
+
+    A record has no number of its own, so this goes by what is dated in it. In doubt they are two, because then nothing
+    is lost.
+    """
+    try:
+        old = store.read(copy / RECORD_NAME)
+    except store.Refused:
+        return False
+    new = entry.delivery
+
+    def lasting(d: Delivery) -> set[tuple]:
+        """What nothing takes out of a record again."""
+        return {(u.at, u.text) for u in d.updates} | {(a.asked, a.id) for a in d.asks if a.asked}
+
+    def dated(d: Delivery) -> set[tuple]:
+        return {(x.published, x.id, x.version) for x in d.docs if x.published} | {
+            (s.changed, s.id) for s in d.steps if s.changed
+        }
+
+    if before := lasting(old):
+        return 2 * len(before & lasting(new)) >= len(before)
+    versions_before = _versions(copy)
+    if before := dated(old) | versions_before:
+        return bool(before & (dated(new) | _versions(entry.path.parent)))
+    return (old.title, [s.id for s in old.steps]) == (new.title, [s.id for s in new.steps])
+
+
+def _versions(folder: Path) -> set[tuple]:
+    """The number of each kept version of a document, and what it says about itself, such as when it was published."""
+    found = set()
+    for about in folder.glob(f"{files.VERSIONS}/*/*/about.json"):
+        with suppress(OSError), files.opened(about) as file:
+            found.add((about.parent.name, file.read(10_000)))
+    return found
+
+
+def _is_being_cleared(source: Path, copy: Path) -> bool:
+    """Whether something that was copied has gone from the folder since."""
+    for folder, _, names in os.walk(copy):
+        for name in names:
+            path = os.path.relpath(os.path.join(folder, name), copy)
+            if path != ABOUT and not os.path.lexists(source / path):
+                return True
+    return False
+
+
+# --- Copying ---
 
 
 class _Copier:
@@ -164,8 +293,10 @@ class _Copier:
         if before and (before.st_size, before.st_mtime_ns) == (found.st_size, found.st_mtime_ns):
             return True
         shared = self._linked.get((found.st_dev, found.st_ino))
-        if not shared and found.st_size > (self.space if room is None else min(room, self.space)):
-            self.refused = self.refused or room is None
+        if not shared and found.st_size > self.space:
+            self.refused = True
+            return False
+        if not shared and room is not None and found.st_size > room:
             return False
         goal.parent.mkdir(parents=True, exist_ok=True)
         handle, name = tempfile.mkstemp(prefix=".new-", dir=goal.parent)
@@ -194,7 +325,7 @@ class _Copier:
         for path in paths:
             try:
                 sizes.append(((self.source / path).stat().st_size, path))
-            except OSError:
+            except FileNotFoundError:
                 self.vanished = True
         room, left_out = OTHERS_LIMIT, 0
         for size, path in sorted(sizes):
@@ -205,32 +336,57 @@ class _Copier:
         return left_out
 
 
-def _is_shown(source: Path, path: str) -> bool:
-    """Whether the page shows a published document that lies there."""
-    real = None if files.private(path) else files.inside(source, path)
-    return real is not None and not files.in_code(source, path, real)
+def _shown_docs(entry: Entry) -> list[str]:
+    """The paths of the published documents, but for those that the page wouldn't show."""
+    source = entry.path.parent
+
+    def is_shown(path: str) -> bool:
+        real = None if files.private(path) else files.inside(source, path)
+        return real is not None and not files.in_code(source, path, real)
+
+    return [doc.path for doc in entry.delivery.docs if is_shown(doc.path)]
+
+
+def _published(entry: Entry) -> list[str]:
+    """The published documents, what they are made of, and the copies of all their versions."""
+    source = entry.path.parent
+    found = dict.fromkeys(_shown_docs(entry))
+    for path in list(found):
+        found |= dict.fromkeys(_parts(source, path))
+    return [*found, *sorted(_copies(source))]
+
+
+def _parts(source: Path, path: str) -> list[str]:
+    """The pictures, styles and scripts of a document. Even large ones, because the page shows those too."""
+    real = files.inside(source, path)
+    if not real or not path.lower().endswith((*files.MARKDOWN, *files.HTML)):
+        return []
+    try:
+        with files.opened(real) as file:
+            if os.fstat(file.fileno()).st_size > LARGEST_MOCK_UP:
+                return []
+            parts = versions.parts(source, path, file.read())
+    except OSError as error:
+        if error.errno not in GONE:
+            raise
+        return []  # `copy` will notice.
+    return [*parts.found, *(p for p in parts.left_out if files.open_to_readers(source, p, KINDS))]
 
 
 def _others(source: Path, published: set[str]) -> list[str]:
-    """The files that the page lists, and the styles and scripts of the mock-ups among them and among `published`."""
-    listed = set(files.listing(source))
-    for path in sorted(listed | published):
-        if path.lower().endswith(files.HTML) and not path.startswith(f"{files.VERSIONS}/"):
-            try:
-                real = files.inside(source, path)
-                with files.opened(real) if real else nullcontext() as file:
-                    if file and os.fstat(file.fileno()).st_size <= LARGEST_MOCK_UP:
-                        listed.update(versions.parts(source, path, file.read()).found)
-            except OSError:
-                pass  # It has just gone, as `copy` will notice.
-    return sorted(listed - published)
+    """The files that nobody published, and what the mock-ups among them are made of."""
+    found = set(files.listing(source, whole=True))
+    for path in sorted(found):
+        if path.lower().endswith(files.HTML):
+            found.update(_parts(source, path))
+    return sorted(found - published)
 
 
 def _copies(source: Path) -> Iterator[str]:
     """Everything in the folder of published versions. Links are left alone, because the command makes none."""
-    if (source / files.VERSIONS).is_symlink():
+    if os.path.islink(source / files.VERSIONS):
         return
-    for folder, folders, names in os.walk(source / files.VERSIONS):
+    for folder, folders, names in os.walk(source / files.VERSIONS, onerror=files.fail):
         folders[:] = [f for f in folders if not f.startswith(".")]
         for name in names:
             full = Path(folder, name)

@@ -129,13 +129,18 @@ The server copies each finished delivery to `archive` in its `state` folder: the
 and the other files the page lists, up to 100 MB of those for each delivery, the smallest first. When the folder has gone, the
 page shows the copy at the same address.
 
-- **Before you delete the folder**, look at the top of the delivery's page. It says "Kept" once there is a copy, usually within half a
-  minute of finishing. Until then it says to leave the folder where it is, and why.
+- **Before you delete the folder**, look at the top of the delivery's page. It says "Kept" when all that the page shows is in
+  the copy, usually within half a minute of finishing. Until then it says what isn't, or to leave the folder where it is, and
+  why.
 - **If the server was down** when the delivery was finished, it makes the copy when it next starts. If the folder went before
   that, there is nothing to copy, and the delivery is lost from the page.
-- **Later changes** to the folder are added within about ten minutes. Files that go from it stay in the copy. If the delivery is
-  reopened and finished again, a whole new copy takes the old one's place.
-- **Space.** All copies together may take 2,000 MB (`archive-limit`). When that is full, the page keeps what it has, copies nothing
-  more, and says so on the deliveries it couldn't copy. It never deletes a copy to make room. To do that yourself, delete
-  `archive/<repo>/<slug>`.
+- **Later changes** to the folder take back "Kept" at once and are added within half a minute. Files that go from it stay in
+  the copy. If the delivery is reopened and finished again, a whole new copy takes the old one's place.
+- **A name used again.** When another delivery gets the name of a finished one, the copy of the first moves to an address
+  that has the day it was finished in it, such as `allotment/herb-garden.2030-05-01/`, and home lists both. The page tells
+  the two apart by the dated updates, questions, steps and documents in their records. So the same happens to the old copy of
+  a delivery that was reopened, if its record has lost most of those or its folder has lost versions of documents.
+- **Space.** All copies together may take 2,000 MB (`archive-limit`). When that is full, the page keeps what it has, copies
+  nothing more, and says so on the deliveries it couldn't copy. It never deletes a copy to make room. To do that yourself,
+  delete its folder, `archive/<repo>/<slug>`.
 - **Only finished deliveries** are copied. An unfinished one goes from the page with its folder.
