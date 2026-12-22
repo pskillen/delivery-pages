@@ -2,7 +2,8 @@
 
 A copy lies in `.versions/<document>/<number>/` beside the record, the one place a sandboxed agent can write. In it,
 `files/` has the document and its pictures at the paths they had, so that whatever the text says about them still holds,
-and `about.json` says which of the files is the document.
+and `about.json` says which of the files is the document. When a document is removed and another gets its id, the copies
+of the first move to `.versions/<document>.1/`.
 """
 
 import json
@@ -128,6 +129,18 @@ def _equal(one: Path, other: Path) -> bool:
             return True
     except OSError:
         return False
+
+
+def set_aside(root: Path, name: str) -> str | None:
+    """Makes room for a new document called `name`. Says where the copies of an earlier one with that id are now."""
+    copies = root / files.VERSIONS / name
+    if not copies.is_dir() or not any(entry.isdecimal() for entry in os.listdir(copies)):
+        return None
+    number = 1
+    while (aside := copies.with_name(f"{name}.{number}")).exists():  # No id has a dot in it.
+        number += 1
+    copies.rename(aside)
+    return str(aside.relative_to(root))
 
 
 def keep(root: Path, doc: dict, content: bytes, now: Parts) -> None:

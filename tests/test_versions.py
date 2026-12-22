@@ -109,6 +109,24 @@ def test_a_refused_version_leaves_the_record_and_is_replaced(folder, record, del
     assert os.listdir(folder / files.VERSIONS / "beds") == ["1"]
 
 
+def test_another_document_with_the_id_of_a_removed_one(folder, delivery):
+    write(folder, "plan.md", "one")
+    delivery.ok("doc", "publish", "plan.md", *FIRST)
+    write(folder, "plan.md", "two")
+    delivery.ok("doc", "publish", "plan.md")
+    for number in (1, 2):
+        delivery.ok("doc", "remove", "plan")
+        write(folder, "plan.md", f"again {number}")
+        said = delivery.ok("doc", "publish", "plan.md", *FIRST)
+        assert said.startswith("doc plan published, version 1")
+        assert said.endswith(f"an earlier document with this id are in {files.VERSIONS}/plan.{number}")
+        copy = versions.copy_of(folder, "plan", 1)
+        assert (copy.folder / copy.path).read_text() == f"again {number}"
+        assert versions.kept(folder, "plan", 9) == [1]
+    earlier = folder / files.VERSIONS / "plan.1"
+    assert [(earlier / n / "files/plan.md").read_text() for n in ("1", "2")] == ["one", "two"]
+
+
 def test_without_room_for_the_copy_nothing_is_published(folder, record, delivery):
     write(folder, "beds.md", "one")
     before = record.read_text()

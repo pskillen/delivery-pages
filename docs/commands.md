@@ -119,7 +119,8 @@ The title comes from the first Markdown heading and the id from the file's name;
 move a document, publish the new path with the old `--id`.
 
 `delivery doc mark <id> <state>` sets `draft`, `review`, `approved` or `read`. `delivery doc remove <id>` takes a document
-out of the record and leaves the file and the copies alone.
+out of the record and leaves the file and the copies alone. If another document gets the same id later, it starts at version 1
+and the old copies move to `.versions/<id>.1/`.
 
 ## Reading
 

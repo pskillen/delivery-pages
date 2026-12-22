@@ -131,6 +131,7 @@ def _publish(args: argparse.Namespace) -> str:
     }
 
     stood_at = 0
+    aside = None
 
     def publish(data: store.Data) -> str:
         nonlocal stood_at
@@ -140,12 +141,15 @@ def _publish(args: argparse.Namespace) -> str:
         return changes.doc_publish(data, **given, same_parts=same)
 
     def keep(data: store.Data) -> None:
+        nonlocal aside
         doc = changes.doc_for(data, path, args.name)
         # An unchanged document gets a copy too, if it was published before copies were kept.
         if doc["version"] != stood_at or not versions.copy_of(folder, doc["id"], doc["version"]):
+            aside = versions.set_aside(folder, doc["id"]) if not stood_at else None
             versions.keep(folder, doc, content, parts)
 
-    return store.update(record, publish, keep) + parts.note()
+    said = store.update(record, publish, keep) + parts.note()
+    return said + (f". The copies of an earlier document with this id are in {aside}" if aside else "")
 
 
 def _document(given: str, folder: Path) -> tuple[Path, str]:
