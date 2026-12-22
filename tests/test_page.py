@@ -288,6 +288,17 @@ def test_gone_quiet(tmp_path, tab):
         assert tab.locator(".note").count() == 0
 
 
+def test_waiting_for_another_delivery_is_not_quiet(tmp_path, tab):
+    theirs = invented.step("roof", "p", "Their part", "active", kind="external", external="shed/roof")
+    put(tmp_path, invented.record("main", "Main", [invented.phase("p", "P")], [theirs], updated="2020-04-02T15:20Z"))
+    with running(settings(tmp_path)) as port:
+        tab.goto(f"http://127.0.0.1:{port}/")
+        assert "quiet" not in tab.get_by_role("link", name="main").inner_text()
+        tab.goto(f"http://127.0.0.1:{port}/allotment/main/")
+        tab.get_by_text("Their part").first.wait_for()
+        assert tab.locator(".note").count() == 0
+
+
 def test_since_you_last_looked(garden, tab):
     path, address = garden
     state = path.parents[3] / "state/looked.json"

@@ -49,9 +49,15 @@ def _row(entry: Entry, lookup: Lookup) -> dict[str, Any]:
         "asks": len(d.open_asks),
         "now": [_brief(s) for s in d.now],
         "next": [s.title for s in d.next],
+        "working": _working(d),
         "counts": Counter(s.status for s in d.steps),
         "broken": bool(entry.problems),
     }
+
+
+def _working(d: Delivery) -> list[str]:
+    """What this delivery's own agents are doing. A step another delivery owns moves without this record changing."""
+    return [s.title for s in d.now if not s.external]
 
 
 def _brief(step: Step) -> dict[str, Any]:
@@ -79,6 +85,7 @@ def delivery(entries: list[Entry], lookup: Lookup, looked: str | None, quiet_hou
         "updates": [{"at": _time(moment(u.at)), "text": u.text} for u in reversed(d.updates)],
         "now": [s.id for s in d.now],
         "next": [s.id for s in d.next],
+        "working": _working(d),
         "looked": looked,
         "quiet_hours": quiet_hours,
         "problems": entry.problems,

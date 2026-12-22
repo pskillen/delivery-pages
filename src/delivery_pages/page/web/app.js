@@ -164,16 +164,15 @@ function notes() {
     }
     if (data.others) list.push(`${plural(data.others, "other record")} use${data.others === 1 ? "s" : ""} this name. This is the latest.`);
     const quiet = quietFor(data);
-    const active = data.steps.filter((s) => data.now.includes(s.id)).map((s) => s.title);
-    if (quiet) list.push(`Gone quiet: ${active[0]} is active, but nothing has changed for ${quiet}.`);
+    if (quiet) list.push(`Gone quiet: ${data.working[0]} is active, but nothing has changed for ${quiet}.`);
   }
   return list.filter(Boolean);
 }
 
-/** How long a delivery with a step active has gone without a change, if that is too long. */
+/** How long a delivery with a step of its own active has gone without a change, if that is too long. */
 function quietFor(delivery) {
   const hours = (Date.now() - new Date(delivery.updated)) / 3_600_000;
-  if (delivery.finished || !delivery.now.length || hours < data.quiet_hours) return null;
+  if (delivery.finished || !delivery.working.length || hours < data.quiet_hours) return null;
   if (hours < 1) return plural(Math.floor(hours * 60), "minute");
   return hours < 48 ? plural(Math.floor(hours), "hour") : plural(Math.floor(hours / 24), "day");
 }
