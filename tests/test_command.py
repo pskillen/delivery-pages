@@ -352,6 +352,18 @@ def test_a_broken_record_is_left_alone(record, delivery):
     assert record.read_text() == "delivery: [\n"
 
 
+def test_no_failure_is_a_traceback(record, delivery, monkeypatch):
+    before = record.read_bytes()
+    record.write_bytes(before.replace(b"asks: []", b"asks: " + b"[" * 3000 + b"]" * 3000))
+    assert "nested too deeply" in delivery.refused("check")
+    record.write_bytes(before)
+    for text in ("\udcff", "bell\a", "two\u2028lines"):
+        assert "ordinary characters" in delivery.refused("log", text)
+    assert record.read_bytes() == before
+    monkeypatch.setattr(store, "read", lambda path: {}["gone"])
+    assert delivery.refused("check") == "delivery: that didn't work (KeyError: 'gone'). Please report it"
+
+
 def test_success_is_one_line(record, delivery):
     assert "\n" not in delivery.ok("log", "Digging: #1, {deep} 'yes'")
     assert store.read(record).updates[0].text == "Digging: #1, {deep} 'yes'"

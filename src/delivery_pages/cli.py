@@ -54,6 +54,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     except BrokenPipeError:  # The reader, such as `head`, has seen enough.
         os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    except Exception as error:  # A mistake in this program. An agent can act on one line better than on a traceback.
+        print(f"delivery: that didn't work ({type(error).__name__}: {error}). Please report it", file=sys.stderr)
+        return 1
     return 0
 
 

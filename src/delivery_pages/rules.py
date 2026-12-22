@@ -5,6 +5,7 @@ rule can rely on the fields it reads. Each message names the item, what is wrong
 """
 
 import re
+import unicodedata
 from collections.abc import Callable, Iterator
 from datetime import datetime
 from difflib import get_close_matches
@@ -35,8 +36,8 @@ def _text(value: Any) -> str | None:
         return f"must be text, not {value!r}. Put it in quotes"
     if not value.strip():
         return "is empty. Give it a value or remove the field"
-    if any(ord(c) < 32 or c in "\x7f\x85\u2028\u2029" for c in value):
-        return "must be a single line. Put the detail in a note and publish that"
+    if any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") or c in "\ufeff\ufffe\uffff" for c in value):
+        return "must be a single line of ordinary characters. Put the detail in a note and publish that"
     return None
 
 
