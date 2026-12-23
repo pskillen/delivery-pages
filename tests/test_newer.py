@@ -118,6 +118,7 @@ def test_selected_text_stays_selected(upgrades):
     tab = upgrades.tab
     with upgrades.server():
         upgrades.phone.open()
+        tab.get_by_text("Saved on this phone").wait_for()  # Otherwise the server may stop while that is under way.
         tab.evaluate("getSelection().selectAllChildren(document.querySelector('h1'))")
     with upgrades.server():
         upgrades.stays(1)

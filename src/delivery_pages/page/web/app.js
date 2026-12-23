@@ -2,7 +2,8 @@
 
 import { may } from "./common.js";
 import { diagram, pill, STATUS } from "./diagram.js";
-import { h, plural, shortWhen, when } from "./dom.js";
+import { h, patch, plural, shortWhen, when } from "./dom.js";
+import { groupedBy, groups, pickers } from "./home.js";
 import { foldsDone, startsOpen, stepsIn } from "./layout.js";
 import { compare, placeBefore } from "./newer.js";
 import { holdAgain } from "./question.js";
@@ -143,7 +144,8 @@ function isReplaced(version) {
   if (isBusy()) return false; // An answer is on its way. The next time will do.
   const { waiting, drafts } = onThisPhone();
   const hasTyped = Object.keys(drafts).length > 0;
-  const isBusyHere = dialog.open || (!isHome && session.isOpen()) || !getSelection().isCollapsed; // All typing is in a session.
+  const isPicking = isHome && document.activeElement?.matches("select");
+  const isBusyHere = dialog.open || isPicking || (!isHome && session.isOpen()) || !getSelection().isCollapsed; // All typing is in a session.
   const atRest = !data || !(hasTyped || isBusyHere); // Without data there is nothing on show yet.
   const loses = !isSafe() && (hasTyped || waiting.length > 0);
   const outcome = compare(version, { atRest, loses, parent: dialog.open ? dialog : document.body, whereNow });
@@ -194,16 +196,31 @@ document.addEventListener("visibilitychange", keepAsking);
 
 function draw() {
   drawnTimely = timely();
-  if (!isHome && session.refresh()) return;
+  if (isHome) return drawHome();
+  if (session.refresh()) return;
   const place = whereIsTheReader();
-  const parts = !data ? showNotes() : isHome ? homePage() : deliveryPage();
+  const parts = !data ? showNotes() : deliveryPage();
   app.replaceChildren(...parts.flat(Infinity).filter(Boolean));
   redrawLines();
   fillSheet();
   returnTo(place);
 }
 
-/** The first thing on show that can be found again, where it is, and what has the focus. */
+/** Keeps the elements that are there, so that a list the reader has open to choose from stays open. */
+function drawHome() {
+  const place = whereIsTheReader();
+  patch(app, h("div", {}, data ? homePage() : showNotes()));
+  returnTo(place, usualMove);
+}
+
+/** After a choice the rows go anywhere, so what stays where it is are the lists to choose from. */
+function drawChoice() {
+  const { top } = app.querySelector("[data-key='pickers']").getBoundingClientRect();
+  drawHome();
+  scrollBy(0, app.querySelector("[data-key='pickers']").getBoundingClientRect().top - top);
+}
+
+/** The things on show that may be found again, where they are, and what has the focus. */
 function whereIsTheReader() {
   const focus = document.activeElement?.closest("[data-key]")?.dataset.key;
   if (scrollY === 0) return { focus };
@@ -216,16 +233,22 @@ function whereIsTheReader() {
   return { focus, anchors, scroll: scrollY };
 }
 
-function returnTo({ focus, anchors, scroll }) {
+/** `pick` says which of the ways that things have moved to undo. */
+function returnTo({ focus, anchors, scroll }, pick = (moves) => moves[0]) {
   const find = (key) => app.querySelector(`[data-key="${CSS.escape(key)}"]`);
   if (scroll != null) scrollTo(0, scroll);
-  for (const [key, top] of anchors ?? []) {
+  const moves = (anchors ?? []).flatMap(([key, top]) => {
     const element = find(key);
-    if (!element) continue;
-    scrollBy(0, element.getBoundingClientRect().top - top);
-    break;
-  }
+    return element ? [element.getBoundingClientRect().top - top] : [];
+  });
+  if (moves.length) scrollBy(0, pick(moves));
   if (focus && !dialog.open) find(focus)?.focus({ preventScroll: true });
+}
+
+/** How far most rows have moved. One that has a new place in the list must not take the reader along. */
+function usualMove(moves) {
+  const alike = (move) => moves.filter((other) => Math.abs(other - move) < 1).length;
+  return moves.toSorted((a, b) => alike(b) - alike(a) || Math.abs(a) - Math.abs(b))[0];
 }
 
 function change(what) {
@@ -243,7 +266,7 @@ function open(key, on) {
 }
 
 /** Everything shown that can change while the data stays the same. */
-const timely = () => JSON.stringify([notes(), signedOut, isHome && data?.deliveries.map(quietFor)]);
+const timely = () => JSON.stringify([notes(), signedOut, isHome && data?.deliveries.map((d) => [quietFor(d), shortWhen(d.updated)])]);
 
 /** Things to know about the page as a whole. */
 function notes() {
@@ -283,22 +306,18 @@ const card = (...children) => h("section", { class: "card" }, children);
 
 function homePage() {
   const { deliveries, unreadable } = data;
-  const groups = [
-    ["Needs you", deliveries.filter((d) => !d.finished && d.asks)],
-    ["Working", deliveries.filter((d) => !d.finished && !d.asks)],
-    ["Finished", deliveries.filter((d) => d.finished)],
-  ].filter(([, rows]) => rows.length);
   return [
     h("div", { class: "top" }, h("h1", {}, "Deliveries"), themeButton()),
+    deliveries.length > 0 && pickers(drawChoice),
     showNotes(),
     h(
       "main",
       { class: "home" },
-      groups.map(([title, rows]) => card(h("h2", {}, title), rows.map(homeRow))),
+      groups(deliveries).map(([title, rows]) => h("section", { class: "card", "data-key": `group ${title}` }, h("h2", {}, title), rows.map(homeRow))),
       unreadable.length > 0 &&
         card(h("h2", {}, "Can't be read"), unreadable.map((r) => h("div", { class: "d" }, h("b", {}, r.path), h("div", { class: "mut" }, r.problems.join("; "))))),
     ),
-    !groups.length && !unreadable.length && h("p", {}, "There are no deliveries where this page looks. Start one with ", h("code", {}, "delivery new"), "."),
+    !deliveries.length && !unreadable.length && h("p", {}, "There are no deliveries where this page looks. Start one with ", h("code", {}, "delivery new"), "."),
   ];
 }
 
@@ -309,11 +328,11 @@ function homeRow(d) {
   return h(
     "a",
     { class: "d", href: address, "data-key": address },
-    h("span", { class: "mut" }, d.repo),
-    h("br"),
     h("b", {}, d.delivery),
-    ` · ${standing(d)}`,
+    " · ",
+    h("span", { class: !d.finished && d.asks && "pill needs-you" }, standing(d)),
     extra && h("span", { class: "mut" }, ` (${extra})`),
+    h("span", { class: "mut about" }, groupedBy() !== "repo" && `${d.repo} · `, `updated ${shortWhen(d.updated)}`),
     bar(d.counts),
   );
 }

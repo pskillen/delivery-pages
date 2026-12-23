@@ -651,6 +651,7 @@ def test_a_mock_up_works_but_reaches_nothing(garden, tab, monkeypatch):
     )
     asked = []
     tab.goto(address)
+    tab.get_by_text("Bed layout").first.wait_for()  # Otherwise the page's own request for its data may be heard too.
     tab.on("request", lambda r: asked.append(r.url))
     for show in (f"{address}docs/mock", f"{address}docs/mock?alone"):
         tab.goto(show)

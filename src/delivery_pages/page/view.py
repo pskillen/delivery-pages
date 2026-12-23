@@ -26,7 +26,7 @@ def trial(entry: Entry) -> None:
 
 
 def home(entries: list[Entry], lookup: Lookup, quiet_hours: float) -> dict[str, Any]:
-    """Every delivery, by repo, and the records that have never been readable."""
+    """Every delivery, by repo and name, and the records that have never been readable."""
     rows, seen = [], set()
     for entry in entries:
         d = entry.delivery
@@ -52,6 +52,7 @@ def _row(entry: Entry, lookup: Lookup) -> dict[str, Any]:
         "now": [_brief(s) for s in d.now],
         "next": [s.title for s in d.next],
         "working": _working(d),
+        "on_hold": _on_hold(d),
         "counts": Counter(s.status for s in d.steps),
         "broken": bool(entry.problems),
     }
@@ -60,6 +61,16 @@ def _row(entry: Entry, lookup: Lookup) -> dict[str, Any]:
 def _working(d: Delivery) -> list[str]:
     """What this delivery's own agents are doing. A step another delivery owns moves without this record changing."""
     return [s.title for s in d.now if not s.external]
+
+
+def _on_hold(d: Delivery) -> bool:
+    """Whether all that is left is parked, blocked, or waits on such a step. `next` doesn't tell: it also has steps
+    that wait on a blocked one."""
+    if d.finished or d.open_asks or d.now:
+        return False
+    waiting = {s.id for s in d.steps if s.status not in (w.DONE, w.DROPPED)}
+    ready = any(s.status == w.TODO and waiting.isdisjoint(s.after) for s in d.steps)
+    return not ready and any(s.status in (w.BLOCKED, w.PARKED) for s in d.steps)
 
 
 def _brief(step: Step) -> dict[str, Any]:
